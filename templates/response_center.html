@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+
+{% block title %}Response Center - Sentinel SOC{% endblock %}
+{% block page_title %}Response &amp; Remediation Center{% endblock %}
+
+{% block content %}
+<div class="response-center">
+    {% if not agent_available %}
+    <div class="alert alert-warning">
+        <i class="bi bi-exclamation-triangle"></i> Agent service is unavailable — run <code>python app.py</code> on the target machine
+    </div>
+    {% endif %}
+
+    <div class="row">
+        <!-- Vulnerabilities List -->
+        <div class="col-lg-5 mb-4">
+            <div class="info-card h-100">
+                <h5><i class="bi bi-exclamation-octagon"></i> High-Severity Vulnerabilities</h5>
+                <p class="text-muted small mb-3">Select a vulnerability to view and run its remediation commands on the host</p>
+
+                {% if vuln_items %}
+                <div class="vuln-list" id="vulnList">
+                    {% for item in vuln_items %}
+                    <div class="vuln-card {% if item.severity == 'HIGH' %}high{% else %}medium{% endif %}"
+                         data-idx="{{ loop.index0 }}"
+                         onclick="selectVuln({{ loop.index0 }})">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <span class="badge bg-{{ 'danger' if item.severity == 'HIGH' else 'warning text-dark' }}">{{ item.severity }}</span>
+                                <strong class="d-block mt-1">{{ item.vuln_type }}</strong>
+                                <small class="text-muted">
+                                    <i class="bi bi-pc-display"></i> {{ item.hostname }}
+                                    {% if item.primary_ip %} — <code>{{ item.primary_ip }}</code>{% endif %}
+                                </small>
+                            </div>
+                            <i class="bi bi-chevron-right"></i>
+                        </div>
+                        <p class="small mb-0 mt-2 text-muted">{{ item.description }}</p>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="empty-state py-4">
+                    <i class="bi bi-check-circle" style="color: var(--success)"></i>
+                    <p>No high-severity vulnerabilities — run a security scan first</p>
+                    <a href="{{ url_for('agent_control') }}" class="btn btn-primary btn-sm">Start Scan</a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Remediation + Terminal -->
+        <div class="col-lg-7 mb-4">
+            <div class="info-card mb-3" id="remediationPanel" style="display:none">
+                <h5><i class="bi bi-wrench"></i> <span id="remTitle">Remediation Commands</span></h5>
+                <p id="remExplanation" class="text-muted small"></p>
+                <div id="remSteps" class="mb-3"></div>
+                <div id="remCommands"></div>
+            </div>
+
+            <div class="terminal-window">
+                <div class="terminal-header">
+                    <div class="terminal-dots">
+                        <span class="dot red"></span>
+                        <span class="dot yellow"></span>
+                        <span class="dot green"></span>
+                    </div>
+                    <span class="terminal-title">
+                        <i class="bi bi-terminal"></i>
+                        SHELL — <span id="termHostname">{{ hostname }}</span>
+                    </span>
+                    <button class="btn btn-sm btn-outline-light" onclick="clearTerminal()">Clear</button>
+                </div>
+                <div class="terminal-body" id="terminalOutput">
+                    <div class="term-line term-system">Sentinel SOC Remote Shell v1.0</div>
+                    <div class="term-line term-system">Hostname: {{ hostname }} | User: {{ session.username }}</div>
+                    <div class="term-line term-system">Type a command or pick a vulnerability — commands run on the local machine</div>
+                    <div class="term-line term-system">────────────────────────────────────────</div>
+                </div>
+                <div class="terminal-input-row">
+                    <span class="term-prompt" id="termPrompt">{{ hostname }}>&nbsp;</span>
+                    <input type="text" class="terminal-input" id="terminalInput"
+                           placeholder="netsh advfirewall show allprofiles state"
+                           autocomplete="off" {% if not agent_available %}disabled{% endif %}>
+                    <button class="btn btn-success btn-sm" id="runCmdBtn" onclick="runCommand()" {% if not agent_available %}disabled{% endif %}>
+                        <i class="bi bi-play-fill"></i> Run
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const VULN_DATA = {{ vuln_items | tojson }};
+let selectedVulnType = '';
+const hostname = {{ hostname | tojson }};
+
+document.getElementById('terminalInput')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') runCommand();
+});
+
+function selectVuln(idx) {
+    document.querySelectorAll('.vuln-card').forEach(c => c.classList.remove('selected'));
+    document.querySelector(`[data-idx="${idx}"]`)?.classList.add('selected');
+    const data = VULN_DATA[idx];
+    if (!data) return;
+    selectedVulnType = data.vuln_type;
+    showRemediation(data.remediation, data.hostname);
+}
+
+function showRemediation(rem, deviceHostname) {
+    const panel = document.getElementById('remediationPanel');
+    panel.style.display = 'block';
+    document.getElementById('remTitle').textContent = rem.title + ' — ' + deviceHostname;
+    document.getElementById('remExplanation').textContent = rem.explanation;
+
+    const steps = document.getElementById('remSteps');
+    steps.innerHTML = '<strong>Steps:</strong><ol>' +
+        rem.steps.map(s => `<li>${escHtml(s)}</li>`).join('') + '</ol>';
+
+    const cmds = document.getElementById('remCommands');
+    cmds.innerHTML = rem.commands.map((c, i) => `
+        <div class="fix-cmd-item">
+            <div class="fix-cmd-desc"><i class="bi bi-${i+1}-circle"></i> ${escHtml(c.desc)}</div>
+            <code class="fix-cmd-code">${escHtml(c.cmd)}</code>
+            <button class="btn btn-sm btn-outline-success fix-run-btn" data-cmd="${encodeURIComponent(c.cmd)}">
+                <i class="bi bi-play"></i> Run
+            </button>
+        </div>
+    `).join('');
+    cmds.querySelectorAll('.fix-run-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.getElementById('terminalInput').value = decodeURIComponent(btn.dataset.cmd);
+            runCommand();
+        });
+    });
+}
+
+function appendTerminal(text, cls) {
+    const out = document.getElementById('terminalOutput');
+    const line = document.createElement('div');
+    line.className = 'term-line ' + (cls || '');
+    line.textContent = text;
+    out.appendChild(line);
+    out.scrollTop = out.scrollHeight;
+}
+
+function appendTerminalBlock(text, cls) {
+    const out = document.getElementById('terminalOutput');
+    text.split('\n').forEach(line => {
+        const el = document.createElement('div');
+        el.className = 'term-line ' + (cls || 'term-output');
+        el.textContent = line;
+        out.appendChild(el);
+    });
+    out.scrollTop = out.scrollHeight;
+}
+
+function runCommand() {
+    const input = document.getElementById('terminalInput');
+    const cmd = input.value.trim();
+    if (!cmd) return;
+
+    appendTerminal('> ' + cmd, 'term-command');
+    input.value = '';
+    document.getElementById('runCmdBtn').disabled = true;
+
+    fetch('/api/agent/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: cmd, vuln_type: selectedVulnType })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.stdout) appendTerminalBlock(data.stdout, 'term-output');
+        if (data.stderr) appendTerminalBlock(data.stderr, 'term-error');
+        appendTerminal(`[exit: ${data.exit_code}] ${data.success ? 'OK' : 'FAILED'}`, data.success ? 'term-success' : 'term-error');
+    })
+    .catch(err => appendTerminal('Error: ' + err, 'term-error'))
+    .finally(() => { document.getElementById('runCmdBtn').disabled = false; input.focus(); });
+}
+
+function clearTerminal() {
+    document.getElementById('terminalOutput').innerHTML = `
+        <div class="term-line term-system">Terminal cleared</div>
+        <div class="term-line term-system">${hostname}></div>
+    `;
+}
+
+{% if vuln_items %}
+selectVuln(0);
+{% endif %}
+</script>
+{% endblock %}
