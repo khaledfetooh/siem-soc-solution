@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+
+{% block title %}Network Statistics - Sentinel SOC{% endblock %}
+{% block page_title %}Network Statistics{% endblock %}
+
+{% block content %}
+<div class="network-statistics">
+    <div class="page-header mb-4">
+        <h2><i class="bi bi-graph-up"></i> Network Statistics</h2>
+        <p class="text-muted">Full analysis of network traffic — last 24 hours</p>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-6 mb-3">
+            <div class="chart-card">
+                <h5><i class="bi bi-pie-chart"></i> Protocol Distribution</h5>
+                <canvas id="protocolChart"></canvas>
+            </div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="chart-card">
+                <h5><i class="bi bi-bar-chart"></i> Risk Levels</h5>
+                <canvas id="riskChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-12 mb-3">
+            <div class="chart-card">
+                <h5><i class="bi bi-grid-3x3"></i> Traffic Heatmap (7 days)</h5>
+                <div id="heatmapContainer"><p class="text-muted text-center py-3">Loading...</p></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-6 mb-3">
+            <div class="info-card">
+                <h5><i class="bi bi-arrow-up-circle"></i> Top 10 Sources</h5>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead><tr><th>#</th><th>IP</th><th>Packets</th><th>Share</th></tr></thead>
+                        <tbody>
+                            {% set max_src = top_sources[0][1] if top_sources else 1 %}
+                            {% for source, count in top_sources %}
+                            <tr>
+                                <td>{{ loop.index }}</td>
+                                <td><code>{{ source }}</code></td>
+                                <td><span class="badge bg-primary">{{ count }}</span></td>
+                                <td>
+                                    <div class="progress" style="height:6px;width:80px">
+                                        <div class="progress-bar bg-primary" style="width:{{ (count / max_src * 100)|int }}%"></div>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="4" class="text-muted text-center">No data</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="info-card">
+                <h5><i class="bi bi-arrow-down-circle"></i> Top 10 Destinations</h5>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead><tr><th>#</th><th>IP</th><th>Packets</th><th>Share</th></tr></thead>
+                        <tbody>
+                            {% set max_dst = top_destinations[0][1] if top_destinations else 1 %}
+                            {% for dest, count in top_destinations %}
+                            <tr>
+                                <td>{{ loop.index }}</td>
+                                <td><code>{{ dest }}</code></td>
+                                <td><span class="badge bg-success">{{ count }}</span></td>
+                                <td>
+                                    <div class="progress" style="height:6px;width:80px">
+                                        <div class="progress-bar bg-success" style="width:{{ (count / max_dst * 100)|int }}%"></div>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="4" class="text-muted text-center">No data</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const c = getChartColors();
+
+    const protocolData = {
+        labels: [{% for stat in protocol_stats %}'{{ stat[0] or "Unknown" }}'{% if not loop.last %},{% endif %}{% endfor %}],
+        data: [{% for stat in protocol_stats %}{{ stat[1] }}{% if not loop.last %},{% endif %}{% endfor %}]
+    };
+    new Chart(document.getElementById('protocolChart'), {
+        type: 'doughnut',
+        data: { labels: protocolData.labels, datasets: [{ data: protocolData.data, backgroundColor: [c.accent, c.success, c.warning, c.danger, c.info], borderWidth: 0 }] },
+        options: defaultChartOptions()
+    });
+
+    const riskData = {
+        labels: [{% for stat in risk_stats %}'{{ stat[0] or "Unknown" }}'{% if not loop.last %},{% endif %}{% endfor %}],
+        data: [{% for stat in risk_stats %}{{ stat[1] }}{% if not loop.last %},{% endif %}{% endfor %}]
+    };
+    new Chart(document.getElementById('riskChart'), {
+        type: 'bar',
+        data: { labels: riskData.labels, datasets: [{ label: 'Packets', data: riskData.data, backgroundColor: [c.danger, c.warning, c.success], borderRadius: 6 }] },
+        options: defaultChartOptions({ scales: true })
+    });
+
+    fetch('/api/charts/heatmap').then(r => r.json()).then(data => {
+        const container = document.getElementById('heatmapContainer');
+        let maxVal = 0;
+        data.heatmap.forEach(d => d.hours.forEach(h => { if (h > maxVal) maxVal = h; }));
+
+        let html = '<div class="heatmap-hours">';
+        for (let h = 0; h < 24; h += 3) html += `<span>${h}</span>`;
+        html += '</div><div class="heatmap-grid">';
+
+        data.heatmap.forEach(day => {
+            html += `<div class="heatmap-row"><span class="heatmap-label">${day.day}</span>`;
+            day.hours.forEach((val, i) => {
+                html += `<div class="heatmap-cell" style="background:${heatmapColor(val, maxVal)}" title="${day.day} ${i}:00 — ${val} packets"></div>`;
+            });
+            html += '</div>';
+        });
+        html += '</div>';
+        container.innerHTML = html;
+    });
+});
+</script>
+{% endblock %}
