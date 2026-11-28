@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}IP Blocking - Sentinel SOC{% endblock %}
+{% block page_title %}IP Blocking{% endblock %}
+{% block content %}
+<div class="page-header mb-4">
+    <h2><i class="bi bi-slash-circle"></i> Automatic IP Blocking</h2>
+    <p class="text-muted">Critical/high alerts (port scan, DDoS, SYN flood, brute force, C2 beaconing, AI attack) block the source IP automatically. Whitelisted IPs are never blocked.</p>
+    <span class="lbl" id="modeBadge"></span>
+</div>
+<div class="info-card mb-4">
+    <h5><i class="bi bi-plus-circle"></i> Add an IP</h5>
+    <form id="addForm" class="row g-2">
+        <div class="col-md-3"><input class="form-control" id="ipInput" placeholder="IP address, e.g. 203.0.113.9" required></div>
+        <div class="col-md-4"><input class="form-control" id="reasonInput" placeholder="Reason (optional)"></div>
+        <div class="col-md-2"><select class="form-select" id="kindInput"><option value="black">Blacklist (block)</option><option value="white">Whitelist (trust)</option></select></div>
+        <div class="col-md-2"><button class="btn btn-success w-100" type="submit">Add</button></div>
+    </form>
+    <div id="formMsg" class="small mt-2"></div>
+</div>
+<div class="row">
+    <div class="col-lg-7 mb-3"><div class="info-card">
+        <h5><i class="bi bi-shield-x"></i> Blacklist <span class="badge bg-danger" id="bCount">0</span></h5>
+        <div class="table-responsive"><table class="table table-hover table-sm">
+            <thead><tr><th>IP</th><th>Reason</th><th>By</th><th>Firewall</th><th></th></tr></thead>
+            <tbody id="blackBody"></tbody></table></div>
+    </div></div>
+    <div class="col-lg-5 mb-3"><div class="info-card">
+        <h5><i class="bi bi-shield-check"></i> Whitelist <span class="badge bg-success" id="wCount">0</span></h5>
+        <div class="table-responsive"><table class="table table-hover table-sm">
+            <thead><tr><th>IP</th><th>Reason</th><th></th></tr></thead>
+            <tbody id="whiteBody"></tbody></table></div>
+    </div></div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+function load(){
+  fetch('/api/blocklist').then(r=>r.json()).then(d=>{
+    const m=document.getElementById('modeBadge');
+    m.className='lbl '+(d.enforce?'lbl-ddos':'lbl-anomaly');
+    m.textContent=(d.auto_block?'AUTO-BLOCK ON':'AUTO-BLOCK OFF')+' | '+(d.enforce?'FIREWALL ENFORCING':'DRY-RUN (set BLOCK_ENFORCE=1 to apply firewall rules)');
+    document.getElementById('bCount').textContent=d.black.length;
+    document.getElementById('wCount').textContent=d.white.length;
+    document.getElementById('blackBody').innerHTML=d.black.map(r=>`<tr><td class="font-monospace">${escHtml(r.ip)}</td><td>${escHtml(r.reason||'')}</td><td><span class="lbl ${r.source==='auto'?'lbl-anomaly':'lbl-benign'}">${r.source}</span></td><td class="small text-muted" title="${escHtml(r.enforcement||'')}">${(r.enforcement||'').includes('dry-run')?'dry-run':(r.enforcement||'').startsWith('OK')?'blocked':'failed'}</td><td><button class="btn btn-sm btn-outline-secondary" onclick="rm(${r.id})" style="white-space:nowrap">Unblock</button></td></tr>`).join('')||'<tr><td colspan="5" class="text-muted text-center">No blocked IPs</td></tr>';
+    document.getElementById('whiteBody').innerHTML=d.white.map(r=>`<tr><td class="font-monospace">${escHtml(r.ip)}</td><td>${escHtml(r.reason||'')}</td><td><button class="btn btn-sm btn-outline-secondary" onclick="rm(${r.id})">Remove</button></td></tr>`).join('')||'<tr><td colspan="3" class="text-muted text-center">Empty</td></tr>';
+  });
+}
+function rm(id){fetch('/api/blocklist/'+id+'/remove',{method:'POST'}).then(load);}
+document.addEventListener('DOMContentLoaded',()=>{
+  load();
+  document.addEventListener('sentinel:block',load);
+  document.getElementById('addForm').addEventListener('submit',e=>{
+    e.preventDefault();
+    fetch('/api/blocklist/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip:ipInput.value,reason:reasonInput.value||'Manual',kind:kindInput.value})})
+     .then(r=>r.json()).then(r=>{const m=document.getElementById('formMsg');m.style.color=r.success?'var(--success)':'var(--danger)';m.textContent=r.success?(r.note||'Added'):r.error;if(r.success){ipInput.value='';reasonInput.value='';}load();});
+  });
+});
+</script>
+{% endblock %}
