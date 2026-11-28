@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+
+{% block title %}Network Traffic - Sentinel SOC{% endblock %}
+{% block page_title %}Network Traffic (TAP 2){% endblock %}
+
+{% block content %}
+<div class="network-traffic">
+    <!-- Risk Summary Pills -->
+    <div class="risk-pills">
+        <a href="?{% if search %}search={{ search }}&{% endif %}{% if protocol_filter %}protocol={{ protocol_filter }}&{% endif %}" class="risk-pill {% if not risk_filter %}active{% endif %}">
+            <i class="bi bi-list"></i> All
+        </a>
+        <a href="?risk=Danger{% if search %}&search={{ search }}{% endif %}{% if protocol_filter %}&protocol={{ protocol_filter }}{% endif %}" class="risk-pill danger {% if risk_filter == 'Danger' %}active{% endif %}">
+            <span class="count">{{ danger_count }}</span> Danger
+        </a>
+        <a href="?risk=Medium{% if search %}&search={{ search }}{% endif %}{% if protocol_filter %}&protocol={{ protocol_filter }}{% endif %}" class="risk-pill medium {% if risk_filter == 'Medium' %}active{% endif %}">
+            <span class="count">{{ medium_count }}</span> Medium
+        </a>
+        <a href="?risk=Normal{% if search %}&search={{ search }}{% endif %}{% if protocol_filter %}&protocol={{ protocol_filter }}{% endif %}" class="risk-pill normal {% if risk_filter == 'Normal' %}active{% endif %}">
+            <span class="count">{{ normal_count }}</span> Normal
+        </a>
+    </div>
+
+    <!-- Filter Bar -->
+    <form class="filter-bar" method="GET">
+        {% if risk_filter %}<input type="hidden" name="risk" value="{{ risk_filter }}">{% endif %}
+        <div>
+            <label class="form-label">Search (IP / info)</label>
+            <input type="text" class="form-control form-control-sm" name="search" value="{{ search }}" placeholder="192.168.1.1 or HTTP...">
+        </div>
+        <div>
+            <label class="form-label">Protocol</label>
+            <select class="form-select form-select-sm" name="protocol">
+                <option value="">All</option>
+                {% for p in ['TCP', 'UDP', 'ICMP', 'DNS', 'HTTP'] %}
+                <option value="{{ p }}" {% if protocol_filter == p %}selected{% endif %}>{{ p }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-search"></i> Search</button>
+            <a href="{{ url_for('network_traffic') }}" class="btn btn-outline-secondary btn-sm">Clear</a>
+        </div>
+    </form>
+
+    {% if packets.items %}
+    <div class="table-responsive">
+        <table class="table table-hover table-sm" id="packetsTable">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Time</th>
+                    <th>Source</th>
+                    <th>Destination</th>
+                    <th>Protocol</th>
+                    <th>Risk</th>
+                    <th>Info</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for packet in packets.items %}
+                <tr class="risk-{{ packet.risk_level|lower }}">
+                    <td><small class="text-muted">{{ packet.packet_number }}</small></td>
+                    <td><small>{{ packet.timestamp.strftime('%H:%M:%S') }}</small></td>
+                    <td>
+                        <code>{{ packet.source }}</code>
+                        <span class="geo-badge geo-src" data-ip="{{ packet.source.split(':')[0] }}"></span>
+                    </td>
+                    <td>
+                        <code>{{ packet.destination }}</code>
+                        <span class="geo-badge geo-dst" data-ip="{{ packet.destination.split(':')[0] }}"></span>
+                    </td>
+                    <td><span class="badge bg-info">{{ packet.protocol }}</span></td>
+                    <td>
+                        {% if packet.risk_level == 'Danger' %}
+                        <span class="badge bg-danger"><i class="bi bi-exclamation-octagon"></i> Danger</span>
+                        {% elif packet.risk_level == 'Medium' %}
+                        <span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle"></i> Medium</span>
+                        {% else %}
+                        <span class="badge bg-success"><i class="bi bi-check-circle"></i> Normal</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <small title="{{ packet.explanation or packet.info }}">{{ (packet.info or packet.explanation or '')[:60] }}{% if (packet.info or '')|length > 60 %}...{% endif %}</small>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <nav aria-label="Page navigation">
+        <ul class="pagination justify-content-center">
+            {% if packets.has_prev %}
+            <li class="page-item"><a class="page-link" href="?page={{ packets.prev_num }}&risk={{ risk_filter }}&protocol={{ protocol_filter }}&search={{ search }}">Previous</a></li>
+            {% endif %}
+            {% for page_num in packets.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+                {% if page_num %}
+                    <li class="page-item {% if page_num == packets.page %}active{% endif %}">
+                        {% if page_num == packets.page %}
+                        <span class="page-link">{{ page_num }}</span>
+                        {% else %}
+                        <a class="page-link" href="?page={{ page_num }}&risk={{ risk_filter }}&protocol={{ protocol_filter }}&search={{ search }}">{{ page_num }}</a>
+                        {% endif %}
+                    </li>
+                {% else %}
+                    <li class="page-item disabled"><span class="page-link">...</span></li>
+                {% endif %}
+            {% endfor %}
+            {% if packets.has_next %}
+            <li class="page-item"><a class="page-link" href="?page={{ packets.next_num }}&risk={{ risk_filter }}&protocol={{ protocol_filter }}&search={{ search }}">Next</a></li>
+            {% endif %}
+        </ul>
+    </nav>
+    {% else %}
+    <div class="empty-state">
+        <i class="bi bi-diagram-3"></i>
+        <h5>No data yet</h5>
+        <p>Start network monitoring from the Agent Control page</p>
+        <a href="{{ url_for('agent_control') }}" class="btn btn-primary mt-2"><i class="bi bi-play-circle"></i> Agent Control</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('.geo-badge[data-ip]').forEach(el => {
+        const ip = el.getAttribute('data-ip');
+        if (!ip || ip.startsWith('192.168') || ip.startsWith('10.') || ip === 'Unknown') {
+            el.textContent = 'Local';
+            return;
+        }
+        fetch('/api/geoip/' + encodeURIComponent(ip))
+            .then(r => r.json())
+            .then(d => { el.textContent = (d.country || 'Unknown'); el.title = (d.city || '') + ' — ' + (d.isp || ''); })
+            .catch(() => {});
+    });
+});
+</script>
+{% endblock %}
