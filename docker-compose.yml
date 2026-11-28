@@ -1,4 +1,4 @@
-# One command:  docker compose up --build   ->  http://localhost:5000  (admin / ADMIN_PASSWORD or admin123)
+# One command:  docker compose up --build   ->  http://localhost:5000  (admin / ADMIN_PASSWORD, or the random one in the logs)
 services:
   sentinel:
     build: .
@@ -6,8 +6,11 @@ services:
       - "5000:5000/tcp"   # web dashboard + Socket.IO
       - "5000:5000/udp"   # agent reports (agent.py on the monitored machine sends here)
     environment:
-      SECRET_KEY: ${SECRET_KEY:-change-me-please}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      SECRET_KEY: ${SECRET_KEY:-}            # empty = random per start (see .env.example)
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}    # empty = random password printed once in `docker compose logs`
+      AGENT_TOKEN: ${AGENT_TOKEN:-}          # set this: UDP is open to the network inside Docker
+      UDP_BIND_IP: "0.0.0.0"                 # required inside the container so the published port works
+      ENABLE_REMOTE_SHELL: "0"
       AUTO_BLOCK: "1"
       BLOCK_ENFORCE: "0"        # 1 = apply real iptables rules (also add cap_add NET_ADMIN below)
       C2_PORTS: "9001,19001,9002,19002,4444,1337,31337,8888"
