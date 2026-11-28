@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+
+{% block title %}Data Inspection - Sentinel SOC{% endblock %}
+
+{% block page_title %}Received Data Inspection{% endblock %}
+
+{% block content %}
+<div class="debug-data">
+    <div class="alert alert-info">
+        <i class="bi bi-info-circle"></i> This page inspects the data received from the agent
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">Database Statistics</h5>
+                </div>
+                <div class="card-body">
+                    <p><strong>Total security scans:</strong> {{ total_scans }}</p>
+                    <p><strong>Total network packets:</strong> {{ total_packets }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">Last 5 Security Scans</h5>
+                </div>
+                <div class="card-body">
+                    {% if recent_scans %}
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Hostname</th>
+                                <th>IP</th>
+                                <th>Vulnerabilities</th>
+                                <th>Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for scan in recent_scans %}
+                            <tr>
+                                <td>{{ scan.id }}</td>
+                                <td>{{ scan.hostname or 'Unknown' }}</td>
+                                <td>{{ scan.primary_ip or 'Unknown' }}</td>
+                                <td>{{ scan.total_vulnerabilities }}</td>
+                                <td>{{ scan.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <p class="text-muted">No scans</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">Last 10 Network Packets</h5>
+                </div>
+                <div class="card-body">
+                    {% if recent_packets %}
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Source</th>
+                                <th>Destination</th>
+                                <th>Protocol</th>
+                                <th>Risk Level</th>
+                                <th>Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for packet in recent_packets %}
+                            <tr>
+                                <td>{{ packet.packet_number }}</td>
+                                <td><code>{{ packet.source }}</code></td>
+                                <td><code>{{ packet.destination }}</code></td>
+                                <td>{{ packet.protocol }}</td>
+                                <td>
+                                    <span class="badge bg-{{ 'danger' if packet.risk_level == 'Danger' else 'warning' if packet.risk_level == 'Medium' else 'success' }}">
+                                        {{ packet.risk_level }}
+                                    </span>
+                                </td>
+                                <td>{{ packet.timestamp.strftime('%H:%M:%S') }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <p class="text-muted">No packets</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">Data Management</h5>
+                </div>
+                <div class="card-body">
+                    <button class="btn btn-danger" onclick="deleteOldData()">
+                        <i class="bi bi-trash"></i> Delete old data (older than 7 days)
+                    </button>
+                    <div id="delete-result" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-warning">
+        <strong>Note:</strong> if counts are 0, make sure:
+        <ul>
+            <li>The agent is running and sending data</li>
+            <li>The server is listening on the correct port (5000)</li>
+            <li>Check server logs in the terminal</li>
+        </ul>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function deleteOldData() {
+    if (!confirm('Are you sure you want to delete old data (older than 7 days)?')) {
+        return;
+    }
+
+    fetch('/api/delete/old-data', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(r => r.json())
+    .then(data => {
+        const resultDiv = document.getElementById('delete-result');
+        if (data.success) {
+            resultDiv.innerHTML = '<div class="alert alert-success">' + data.message + '</div>';
+            setTimeout(() => location.reload(), 2000);
+        } else {
+            resultDiv.innerHTML = '<div class="alert alert-danger">Error: ' + data.error + '</div>';
+        }
+    })
+    .catch(err => {
+        document.getElementById('delete-result').innerHTML = '<div class="alert alert-danger">Error: ' + err + '</div>';
+    });
+}
+</script>
+{% endblock %}
