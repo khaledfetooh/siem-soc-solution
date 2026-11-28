@@ -10,9 +10,9 @@ python app.py
 Wait until you see:
 
 ```
-[UDP] Server: 0.0.0.0:5000
+[UDP] Server: 127.0.0.1:5000
 [WEB] Interface: http://127.0.0.1:5000
-[LOGIN] Default: admin / admin123
+[LOGIN] User: admin (password: ADMIN_PASSWORD, or the random one printed on first start)
 ```
 
 Keep this terminal open.
@@ -40,7 +40,7 @@ Choose mode:
 
 1. Open your browser (Chrome, Firefox, Edge)
 2. Go to http://127.0.0.1:5000
-3. Sign in: **admin / admin123**
+3. Sign in as **admin**. The password is your `ADMIN_PASSWORD`, or the random one printed once in the console on first start (see `.env.example`).
 
 ## What to try first
 
