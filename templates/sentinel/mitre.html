@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}MITRE ATT&CK - Sentinel SOC{% endblock %}
+{% block page_title %}MITRE ATT&CK{% endblock %}
+{% block content %}
+<div class="page-header mb-4">
+    <h2><i class="bi bi-grid-3x3-gap"></i> MITRE ATT&amp;CK Coverage</h2>
+    <p class="text-muted">Every Sentinel detection is mapped to an ATT&amp;CK technique. Techniques with alerts in the last 30 days are highlighted.</p>
+</div>
+<div id="matrix" class="row g-3"></div>
+{% endblock %}
+{% block extra_js %}
+<style>.tech{padding:10px;border:1px solid var(--border-color);border-radius:5px;margin-bottom:8px;background:var(--bg-secondary)}.tech.hit{border-color:var(--danger);background:var(--danger-soft)}.tech a{color:var(--blue);font-family:var(--mono-font);font-size:.8rem}.tact{font-size:.75rem;text-transform:uppercase;letter-spacing:.5px;color:var(--text-secondary);margin-bottom:8px;font-weight:700}</style>
+<script>
+function load(){fetch('/api/mitre/coverage').then(r=>r.json()).then(d=>{
+  document.getElementById('matrix').innerHTML=d.tactics.map(t=>`<div class="col-xl-3 col-md-4 col-sm-6"><div class="info-card h-100"><div class="tact">${escHtml(t.name)}</div>${t.techniques.map(x=>`<div class="tech ${x.hits?'hit':''}"><a href="${x.url}" target="_blank">${x.id}</a> ${x.hits?`<span class="badge bg-danger float-end">${x.hits}</span>`:''}<div>${escHtml(x.name)}</div><div class="small text-muted">${x.alert_type}</div></div>`).join('')}</div></div>`).join('');
+});}
+document.addEventListener('DOMContentLoaded',()=>{load();document.addEventListener('sentinel:alert',load);});
+</script>
+{% endblock %}
