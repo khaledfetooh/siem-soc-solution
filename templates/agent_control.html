@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+
+{% block title %}Agent Control - Sentinel SOC{% endblock %}
+{% block page_title %}Agent Control{% endblock %}
+
+{% block content %}
+<div class="agent-control">
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="bi bi-activity"></i> Agent Status</h5>
+            <span class="live-indicator"><span class="live-dot"></span> LIVE</span>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <div class="status-item d-flex justify-content-between align-items-center">
+                        <strong><i class="bi bi-shield-check"></i> Security Scan</strong>
+                        <span id="scan-status" class="badge bg-secondary">...</span>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="status-item d-flex justify-content-between align-items-center">
+                        <strong><i class="bi bi-diagram-3"></i> Network Monitor</strong>
+                        <span id="monitor-status" class="badge bg-secondary">...</span>
+                    </div>
+                </div>
+            </div>
+            <small class="text-muted mt-2 d-block" id="last-scan-info"></small>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-6 mb-4">
+            <div class="card control-card tap1 h-100">
+                <div class="card-header"><h5 class="mb-0"><i class="bi bi-shield-check"></i> Security Scan (TAP 1)</h5></div>
+                <div class="card-body">
+                    <p class="text-muted">Full scan: open ports, vulnerabilities, firewall, system info</p>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button class="btn btn-success" id="start-scan-btn" onclick="startSecurityScan()">
+                            <i class="bi bi-play-fill"></i> Start Scan
+                        </button>
+                        <button class="btn btn-outline-danger" id="stop-scan-btn" onclick="stopSecurityScan()" disabled>
+                            <i class="bi bi-stop-fill"></i> Stop
+                        </button>
+                    </div>
+                    <div id="scan-message" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6 mb-4">
+            <div class="card control-card tap2 h-100">
+                <div class="card-header"><h5 class="mb-0"><i class="bi bi-diagram-3"></i> Network Monitor (TAP 2)</h5></div>
+                <div class="card-body">
+                    <p class="text-muted">Capture and analyze network packets in real time</p>
+                    <div class="mb-3">
+                        <label for="interface-select" class="form-label">Network Interface</label>
+                        <select class="form-select" id="interface-select">
+                            <option value="">Default</option>
+                        </select>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button class="btn btn-success" id="start-monitor-btn" onclick="startNetworkMonitoring()">
+                            <i class="bi bi-play-fill"></i> Start Monitoring
+                        </button>
+                        <button class="btn btn-outline-danger" id="stop-monitor-btn" onclick="stopNetworkMonitoring()" disabled>
+                            <i class="bi bi-stop-fill"></i> Stop
+                        </button>
+                    </div>
+                    <div id="monitor-message" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h5 class="mb-0"><i class="bi bi-lightning"></i> Quick Actions</h5></div>
+        <div class="card-body d-flex gap-2 flex-wrap">
+            <button class="btn btn-outline-primary" onclick="refreshStatus()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+            <a href="{{ url_for('response_center') }}" class="btn btn-danger"><i class="bi bi-terminal"></i> Response Center</a>
+            <a href="{{ url_for('attack_lab') }}" class="btn btn-warning text-dark"><i class="bi bi-bug"></i> Attack Lab</a>
+            <a href="{{ url_for('dashboard') }}" class="btn btn-outline-info"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <a href="{{ url_for('network_traffic') }}" class="btn btn-outline-success"><i class="bi bi-diagram-3"></i> Network Traffic</a>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let statusInterval;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadInterfaces();
+    refreshStatus();
+    statusInterval = setInterval(refreshStatus, 2000);
+});
+
+function loadInterfaces() {
+    fetch('/api/agent/interfaces').then(r => r.json()).then(data => {
+        const select = document.getElementById('interface-select');
+        select.innerHTML = '<option value="">Default</option>';
+        (data.interfaces || []).forEach(iface => {
+            const opt = document.createElement('option');
+            opt.value = iface.scapy_name || iface.name;
+            opt.textContent = `${iface.name}${iface.description ? ' — ' + iface.description : ''}`;
+            select.appendChild(opt);
+        });
+    }).catch(() => {});
+}
+
+function refreshStatus() {
+    fetch('/api/agent/status').then(r => r.json()).then(data => {
+        const scanStatus = document.getElementById('scan-status');
+        const startScanBtn = document.getElementById('start-scan-btn');
+        const stopScanBtn = document.getElementById('stop-scan-btn');
+
+        if (data.security_scan_running) {
+            scanStatus.className = 'badge bg-warning text-dark';
+            scanStatus.innerHTML = '<i class="bi bi-hourglass-split"></i> Running';
+            startScanBtn.disabled = true;
+            stopScanBtn.disabled = false;
+        } else {
+            scanStatus.className = 'badge bg-success';
+            scanStatus.innerHTML = '<i class="bi bi-check-circle"></i> Idle';
+            startScanBtn.disabled = false;
+            stopScanBtn.disabled = true;
+        }
+
+        const monitorStatus = document.getElementById('monitor-status');
+        const startMonitorBtn = document.getElementById('start-monitor-btn');
+        const stopMonitorBtn = document.getElementById('stop-monitor-btn');
+
+        if (data.network_monitoring_running) {
+            monitorStatus.className = 'badge bg-warning text-dark';
+            monitorStatus.innerHTML = `<i class="bi bi-broadcast"></i> ${data.network_interface || 'Default'}`;
+            startMonitorBtn.disabled = true;
+            stopMonitorBtn.disabled = false;
+        } else {
+            monitorStatus.className = 'badge bg-success';
+            monitorStatus.innerHTML = '<i class="bi bi-check-circle"></i> Idle';
+            startMonitorBtn.disabled = false;
+            stopMonitorBtn.disabled = true;
+        }
+
+        if (data.last_scan_time) {
+            const d = new Date(data.last_scan_time * 1000);
+            document.getElementById('last-scan-info').textContent =
+                `Last scan: ${d.toLocaleString('en-US')} — ${data.last_scan_status || ''}`;
+        }
+    }).catch(() => {});
+}
+
+function startSecurityScan() {
+    const msg = document.getElementById('scan-message');
+    msg.innerHTML = '<div class="alert alert-info py-2"><i class="bi bi-hourglass-split"></i> Starting scan...</div>';
+    fetch('/api/agent/scan/start', { method: 'POST' }).then(r => r.json()).then(data => {
+        msg.innerHTML = data.success
+            ? `<div class="alert alert-success py-2"><i class="bi bi-check-circle"></i> ${data.message}</div>`
+            : `<div class="alert alert-danger py-2">${data.message}</div>`;
+        refreshStatus();
+    });
+}
+
+function stopSecurityScan() {
+    fetch('/api/agent/scan/stop', { method: 'POST' }).then(r => r.json()).then(data => {
+        document.getElementById('scan-message').innerHTML = `<div class="alert alert-info py-2">${data.message}</div>`;
+        refreshStatus();
+    });
+}
+
+function startNetworkMonitoring() {
+    const iface = document.getElementById('interface-select').value;
+    fetch('/api/agent/monitor/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interface: iface || null })
+    }).then(r => r.json()).then(data => {
+        const msg = document.getElementById('monitor-message');
+        msg.innerHTML = `<div class="alert alert-${data.success ? 'success' : 'danger'} py-2">${data.message}</div>`;
+        refreshStatus();
+    });
+}
+
+function stopNetworkMonitoring() {
+    fetch('/api/agent/monitor/stop', { method: 'POST' }).then(r => r.json()).then(data => {
+        document.getElementById('monitor-message').innerHTML = `<div class="alert alert-info py-2">${data.message}</div>`;
+        refreshStatus();
+    });
+}
+
+window.addEventListener('beforeunload', () => { if (statusInterval) clearInterval(statusInterval); });
+</script>
+{% endblock %}
