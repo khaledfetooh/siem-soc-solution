@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Sentinel SOC{% endblock %}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    {% if session.user_id %}
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <div class="brand-icon"><i class="bi bi-shield-shaded"></i></div>
+            <h4>Sentinel SOC<small>Security Operations</small></h4>
+        </div>
+        <ul class="sidebar-menu">
+            <li class="menu-label">Overview</li>
+            <li>
+                <a href="{{ url_for('dashboard') }}" class="{% if request.endpoint == 'dashboard' %}active{% endif %}">
+                    <i class="bi bi-speedometer2"></i> Dashboard
+                </a>
+            </li>
+            <li class="menu-label">Monitoring</li>
+            <li>
+                <a href="{{ url_for('security_scans') }}" class="{% if request.endpoint in ['security_scans', 'security_scan_detail'] %}active{% endif %}">
+                    <i class="bi bi-shield-exclamation"></i> Security Scans
+                    <span class="tap-tag">TAP 1</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('network_traffic') }}" class="{% if request.endpoint == 'network_traffic' %}active{% endif %}">
+                    <i class="bi bi-diagram-3"></i> Network Traffic
+                    <span class="tap-tag">TAP 2</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('network_statistics') }}" class="{% if request.endpoint == 'network_statistics' %}active{% endif %}">
+                    <i class="bi bi-graph-up"></i> Network Statistics
+                </a>
+            </li>
+            <li class="menu-label">Detection</li>
+            <li>
+                <a href="{{ url_for('sentinel.ai_page') }}" class="{% if request.endpoint == 'sentinel.ai_page' %}active{% endif %}">
+                    <i class="bi bi-cpu"></i> AI Detection <span class="tap-tag">ML</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('sentinel.blocklist_page') }}" class="{% if request.endpoint == 'sentinel.blocklist_page' %}active{% endif %}">
+                    <i class="bi bi-slash-circle"></i> IP Blocking
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('features.pcap_page') }}" class="{% if request.endpoint == 'features.pcap_page' %}active{% endif %}">
+                    <i class="bi bi-file-earmark-binary"></i> PCAP Analysis
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('features.mitre_page') }}" class="{% if request.endpoint == 'features.mitre_page' %}active{% endif %}">
+                    <i class="bi bi-grid-3x3-gap"></i> MITRE ATT&amp;CK
+                </a>
+            </li>
+            <li class="menu-label">Response</li>
+            <li>
+                <a href="{{ url_for('response_center') }}" class="{% if request.endpoint == 'response_center' %}active{% endif %}">
+                    <i class="bi bi-terminal"></i> Response Center
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('attack_lab') }}" class="{% if request.endpoint == 'attack_lab' %}active{% endif %}">
+                    <i class="bi bi-bug"></i> Attack Lab
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('agent_control') }}" class="{% if request.endpoint == 'agent_control' %}active{% endif %}">
+                    <i class="bi bi-play-circle"></i> Agent Control
+                </a>
+            </li>
+            <li class="menu-label">Admin</li>
+            <li>
+                <a href="{{ url_for('features.reports_page') }}" class="{% if request.endpoint == 'features.reports_page' %}active{% endif %}">
+                    <i class="bi bi-file-earmark-text"></i> Reports
+                </a>
+            </li>
+            {% if session.role == 'admin' %}
+            <li>
+                <a href="{{ url_for('features.users_page') }}" class="{% if request.endpoint == 'features.users_page' %}active{% endif %}">
+                    <i class="bi bi-people"></i> Users &amp; Roles
+                </a>
+            </li>
+            {% endif %}
+        </ul>
+        <div class="sidebar-footer">
+            <a href="{{ url_for('logout') }}" class="logout-btn">
+                <i class="bi bi-box-arrow-right"></i> Sign Out
+            </a>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="main-content {% if session.user_id %}with-sidebar{% endif %}">
+        {% if session.user_id %}
+        <nav class="navbar">
+            <div class="navbar-content">
+                <button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar">
+                    <i class="bi bi-list"></i>
+                </button>
+                <div class="navbar-title">
+                    <span class="breadcrumb-root">Sentinel SOC /</span>
+                    {% block page_title %}Dashboard{% endblock %}
+                </div>
+                <div class="navbar-actions">
+                    <span class="live-indicator" id="liveIndicator">
+                        <span class="live-dot"></span> LIVE
+                    </span>
+                    <div style="position:relative">
+                        <button class="alert-bell" id="alertBell" aria-label="Alerts">
+                            <i class="bi bi-bell"></i>
+                            <span class="alert-badge" id="alertBadge" style="display:none">0</span>
+                        </button>
+                        <div class="alert-dropdown" id="alertDropdown">
+                            <div class="alert-dropdown-header">
+                                <span><i class="bi bi-bell"></i> Alerts</span>
+                                <button class="btn btn-sm btn-outline-secondary" id="ackAllBtn">Acknowledge All</button>
+                            </div>
+                            <div id="alertDropdownList" class="p-2">
+                                <p class="text-muted text-center p-3 mb-0">No alerts</p>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme">
+                        <i class="bi bi-moon-stars" id="themeIcon"></i>
+                    </button>
+                    <div class="navbar-user">
+                        <i class="bi bi-person-circle"></i> {{ session.username }} <span class="lbl lbl-benign ms-1">{{ session.role }}</span>
+                    </div>
+                </div>
+            </div>
+        </nav>
+        {% endif %}
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-messages">
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ 'danger' if category == 'error' else category }} alert-dismissible fade show" role="alert">
+                            {{ message }}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <div class="content-wrapper">
+            {% block content %}{% endblock %}
+        </div>
+    </div>
+
+    {% if session.user_id %}
+    <div class="status-bar" id="statusBar">
+        <span><i class="bi bi-arrow-clockwise"></i> Auto-refresh: <span id="refreshCountdown">5</span>s</span>
+        <span id="statusThreat">Threat Score: --</span>
+        <span id="statusPackets">Packets: --</span>
+    </div>
+    <div class="toast-container" id="toastContainer"></div>
+    {% endif %}
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    {% if session.user_id %}<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>{% endif %}
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
