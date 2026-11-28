@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+
+{% block title %}Attack Lab - Sentinel SOC{% endblock %}
+{% block page_title %}Attack Lab{% endblock %}
+
+{% block content %}
+<div class="attack-lab">
+    <div class="alert alert-info">
+        <i class="bi bi-info-circle"></i>
+        <strong>Educational only:</strong> every simulation targets <code>127.0.0.1</code> (localhost) — safe tests of the host's defenses with zero harm.
+        The goal is to learn how common attacks are detected.
+    </div>
+
+    {% if not agent_available %}
+    <div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> Agent unavailable</div>
+    {% endif %}
+
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <div class="stat-card">
+                <div class="stat-icon purple"><i class="bi bi-bullseye"></i></div>
+                <div class="stat-info">
+                    <h3>{{ hostname }}</h3>
+                    <p>Target (localhost)</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="stat-card">
+                <div class="stat-icon red"><i class="bi bi-lightning"></i></div>
+                <div class="stat-info">
+                    <h3>{{ attacks|length }}</h3>
+                    <p>Attack Types</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="stat-card">
+                <div class="stat-icon orange"><i class="bi bi-clock-history"></i></div>
+                <div class="stat-info">
+                    <h3>{{ recent_attacks|length }}</h3>
+                    <p>Past Runs</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <!-- Attack Cards -->
+        <div class="col-lg-5 mb-4">
+            <div class="info-card">
+                <h5><i class="bi bi-lightning-charge"></i> Available Simulations</h5>
+                <div class="attack-grid">
+                    {% for aid, atk in attacks.items() %}
+                    <div class="attack-card" data-attack="{{ aid }}">
+                        <div class="attack-card-header">
+                            <i class="bi bi-{{ atk.icon }}"></i>
+                            <strong>{{ atk.name }}</strong>
+                            <span class="badge bg-{{ 'danger' if atk.risk == 'high' else 'warning text-dark' if atk.risk == 'medium' else 'success' }}">
+                                {{ atk.risk }}
+                            </span>
+                        </div>
+                        <p class="small text-muted mb-2">{{ atk.description }}</p>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <small class="text-muted"><i class="bi bi-clock"></i> {{ atk.duration }}</small>
+                            <button class="btn btn-sm btn-danger" onclick="runAttack('{{ aid }}')" {% if not agent_available %}disabled{% endif %}>
+                                <i class="bi bi-play-fill"></i> Run
+                            </button>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Results Terminal -->
+        <div class="col-lg-7 mb-4">
+            <div class="terminal-window attack-terminal">
+                <div class="terminal-header">
+                    <div class="terminal-dots">
+                        <span class="dot red"></span>
+                        <span class="dot yellow"></span>
+                        <span class="dot green"></span>
+                    </div>
+                    <span class="terminal-title"><i class="bi bi-bug"></i> Attack Lab Output</span>
+                    <span class="live-indicator" id="attackStatus"><span class="live-dot"></span> READY</span>
+                </div>
+                <div class="terminal-body" id="attackOutput">
+                    <div class="term-line term-system">╔══════════════════════════════════════╗</div>
+                    <div class="term-line term-system">║     Sentinel SOC — Attack Lab        ║</div>
+                    <div class="term-line term-system">╚══════════════════════════════════════╝</div>
+                    <div class="term-line term-system">Target: 127.0.0.1 (localhost only)</div>
+                    <div class="term-line term-system">Pick a simulation from the list and press "Run"</div>
+                    <div class="term-line term-system">────────────────────────────────────────</div>
+                </div>
+            </div>
+
+            <!-- Result Summary -->
+            <div id="attackResult" class="attack-result-panel" style="display:none">
+                <div class="row g-2">
+                    <div class="col-4">
+                        <div class="result-box" id="resultStatus">—</div>
+                        <small>Status</small>
+                    </div>
+                    <div class="col-4">
+                        <div class="result-box" id="resultDetected">—</div>
+                        <small>Detected?</small>
+                    </div>
+                    <div class="col-4">
+                        <div class="result-box" id="resultRisk">—</div>
+                        <small>Risk Level</small>
+                    </div>
+                </div>
+                <div class="mt-2 p-2 rounded" id="resultRecommendation" style="background:#0d1114;color:#5cc05c;font-size:0.85rem"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- History -->
+    {% if recent_attacks %}
+    <div class="info-card">
+        <h5><i class="bi bi-clock-history"></i> Run History</h5>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover">
+                <thead>
+                    <tr><th>Attack</th><th>Target</th><th>Result</th><th>Detected</th><th>Risk</th><th>Time</th></tr>
+                </thead>
+                <tbody>
+                    {% for a in recent_attacks %}
+                    <tr style="cursor:pointer" onclick="showHistoryLog({{ a.id }})">
+                        <td><strong>{{ attacks.get(a.attack_type, {}).get('name', a.attack_type) }}</strong></td>
+                        <td><code>{{ a.target }}</code></td>
+                        <td><span class="badge bg-{{ 'success' if a.success else 'secondary' }}">{{ a.summary[:40] }}</span></td>
+                        <td>{% if a.detected %}<i class="bi bi-check-circle" style="color: var(--danger)"></i>{% else %}<i class="bi bi-dash"></i>{% endif %}</td>
+                        <td><span class="badge bg-{{ 'danger' if a.risk_level == 'high' else 'warning text-dark' if a.risk_level == 'medium' else 'success' }}">{{ a.risk_level }}</span></td>
+                        <td><small>{{ a.timestamp.strftime('%H:%M %d/%m') }}</small></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const attackHistory = {
+    {% for a in recent_attacks %}
+    {{ a.id }}: {{ {'log': a.log_output, 'summary': a.summary, 'recommendation': a.recommendation, 'detected': a.detected, 'risk_level': a.risk_level, 'success': a.success} | tojson }},
+    {% endfor %}
+};
+
+function appendAttackLog(text, cls) {
+    const out = document.getElementById('attackOutput');
+    text.split('\n').forEach(line => {
+        const el = document.createElement('div');
+        el.className = 'term-line ' + (cls || 'term-output');
+        el.textContent = line;
+        out.appendChild(el);
+    });
+    out.scrollTop = out.scrollHeight;
+}
+
+function runAttack(attackId) {
+    document.getElementById('attackStatus').innerHTML = '<span class="live-dot" style="background:#fcb64e"></span> RUNNING';
+    document.querySelectorAll('.attack-card').forEach(c => c.classList.remove('running'));
+    document.querySelector(`[data-attack="${attackId}"]`)?.classList.add('running');
+
+    appendAttackLog(`\n[*] Starting simulation: ${attackId} on 127.0.0.1`, 'term-system');
+
+    fetch('/api/attack/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attack_id: attackId, target: '127.0.0.1' })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.log) appendAttackLog(data.log, data.detected ? 'term-error' : 'term-output');
+        if (data.error) appendAttackLog('[!] ' + data.error, 'term-error');
+
+        const panel = document.getElementById('attackResult');
+        panel.style.display = 'block';
+        document.getElementById('resultStatus').textContent = data.success ? '✓ Success' : '✗ Failed';
+        document.getElementById('resultStatus').className = 'result-box ' + (data.success ? 'text-success' : 'text-danger');
+        document.getElementById('resultDetected').textContent = data.detected ? '⚠ Yes' : '✓ No';
+        document.getElementById('resultDetected').className = 'result-box ' + (data.detected ? 'text-danger' : 'text-success');
+        document.getElementById('resultRisk').textContent = (data.risk_level || 'low').toUpperCase();
+        document.getElementById('resultRecommendation').textContent = '💡 ' + (data.recommendation || '');
+
+        document.getElementById('attackStatus').innerHTML = '<span class="live-dot"></span> DONE';
+        if (data.detected) showToast('Attack detected!', data.summary, 'high');
+    })
+    .catch(err => {
+        appendAttackLog('[!] Error: ' + err, 'term-error');
+        document.getElementById('attackStatus').innerHTML = '<span class="live-dot" style="background:#f26a35"></span> ERROR';
+    });
+}
+
+function showHistoryLog(id) {
+    const h = attackHistory[id];
+    if (!h) return;
+    document.getElementById('attackOutput').innerHTML = '';
+    appendAttackLog(h.log || h.summary, 'term-output');
+    document.getElementById('attackResult').style.display = 'block';
+    document.getElementById('resultRecommendation').textContent = '💡 ' + (h.recommendation || '');
+}
+</script>
+{% endblock %}
