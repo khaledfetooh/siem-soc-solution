@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Users - Sentinel SOC{% endblock %}
+{% block page_title %}Users &amp; Roles{% endblock %}
+{% block content %}
+<div class="page-header mb-4">
+    <h2><i class="bi bi-people"></i> Users &amp; Roles</h2>
+    <p class="text-muted"><strong>Admin</strong>: everything, including users, command execution, attack lab. <strong>Analyst</strong>: operate the SOC (block IPs, scans, PCAP, acknowledge alerts). <strong>Viewer</strong>: read only.</p>
+</div>
+<div class="info-card mb-4"><h5><i class="bi bi-person-plus"></i> Add user</h5>
+<form id="uForm" class="row g-2">
+    <div class="col-md-3"><input class="form-control" id="uName" placeholder="Username" required></div>
+    <div class="col-md-3"><input class="form-control" id="uPass" type="password" placeholder="Password (8+ chars)" required></div>
+    <div class="col-md-3"><select class="form-select" id="uRole">{% for r in roles %}<option value="{{ r }}" {% if r=='analyst' %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></div>
+    <div class="col-md-3"><button class="btn btn-success w-100">Create</button></div>
+</form><div id="uMsg" class="small mt-2"></div></div>
+<div class="info-card"><table class="table table-hover">
+<thead><tr><th>User</th><th>Role</th><th>Created</th><th></th></tr></thead><tbody>
+{% for u in users %}<tr><td>{{ u.username }}{% if u.id == session.user_id %} <span class="badge bg-secondary">you</span>{% endif %}</td>
+<td><select class="form-select form-select-sm" style="max-width:140px" onchange="setRole({{ u.id }},this.value)">{% for r in roles %}<option value="{{ r }}" {% if (u.role or 'admin')==r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></td>
+<td class="text-muted small">{{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '' }}</td>
+<td>{% if u.id != session.user_id %}<button class="btn btn-sm btn-outline-secondary" onclick="delUser({{ u.id }})">Delete</button>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>r.json());
+function setRole(id,role){post('/api/users/'+id+'/role',{role}).then(r=>{if(!r.success)alert(r.error);location.reload();});}
+function delUser(id){if(confirm('Delete this user?'))post('/api/users/'+id+'/delete').then(r=>{if(!r.success)alert(r.error);location.reload();});}
+document.getElementById('uForm').addEventListener('submit',e=>{e.preventDefault();post('/api/users/add',{username:uName.value,password:uPass.value,role:uRole.value}).then(r=>{if(r.success)location.reload();else{uMsg.style.color='var(--danger)';uMsg.textContent=r.error;}});});
+</script>
+{% endblock %}
