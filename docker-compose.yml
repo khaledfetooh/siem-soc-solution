@@ -1,0 +1,19 @@
+# One command:  docker compose up --build   ->  http://localhost:5000  (admin / ADMIN_PASSWORD or admin123)
+services:
+  sentinel:
+    build: .
+    ports:
+      - "5000:5000/tcp"   # web dashboard + Socket.IO
+      - "5000:5000/udp"   # agent reports (agent.py on the monitored machine sends here)
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-change-me-please}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      AUTO_BLOCK: "1"
+      BLOCK_ENFORCE: "0"        # 1 = apply real iptables rules (also add cap_add NET_ADMIN below)
+      C2_PORTS: "9001,19001,9002,19002,4444,1337,31337,8888"
+    # cap_add: ["NET_ADMIN"]
+    volumes:
+      - sentinel-data:/app/instance
+    restart: unless-stopped
+volumes:
+  sentinel-data:
