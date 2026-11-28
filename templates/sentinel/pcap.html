@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}PCAP Analysis - Sentinel SOC{% endblock %}
+{% block page_title %}PCAP Analysis{% endblock %}
+{% block content %}
+<div class="page-header mb-4">
+    <h2><i class="bi bi-file-earmark-binary"></i> PCAP Upload &amp; Offline Analysis</h2>
+    <p class="text-muted">Upload a Wireshark/tcpdump capture. Packets are replayed through the attack detectors and the AI flow classifier. Max 50 MB (.pcap, .pcapng).</p>
+</div>
+<div class="info-card mb-4">
+    <form id="pcapForm" class="row g-2 align-items-center">
+        <div class="col-md-5"><input type="file" class="form-control" id="pcapFile" accept=".pcap,.pcapng,.cap" required></div>
+        <div class="col-md-4"><div class="form-check"><input class="form-check-input" type="checkbox" id="pushChk"><label class="form-check-label" for="pushChk">Also raise findings as live alerts (can trigger auto-block)</label></div></div>
+        <div class="col-md-3"><button class="btn btn-success w-100" id="goBtn" type="submit"><i class="bi bi-search"></i> Analyze</button></div>
+    </form>
+    <div id="msg" class="small mt-2"></div>
+</div>
+<div id="result" style="display:none">
+    <div class="row mb-3">
+        <div class="col-md-3 mb-3"><div class="kpi"><div class="l">Packets</div><div class="v" id="rPk">0</div></div></div>
+        <div class="col-md-3 mb-3"><div class="kpi"><div class="l">Capture duration</div><div class="v" id="rDur">0</div></div></div>
+        <div class="col-md-3 mb-3"><div class="kpi"><div class="l">Rule alerts</div><div class="v" id="rAl" style="color:var(--danger)">0</div></div></div>
+        <div class="col-md-3 mb-3"><div class="kpi"><div class="l">AI findings</div><div class="v" id="rAi" style="color:var(--purple)">0</div></div></div>
+    </div>
+    <div class="row">
+        <div class="col-lg-7 mb-3"><div class="info-card"><h5><i class="bi bi-exclamation-triangle"></i> Detected attacks</h5>
+            <div class="table-responsive"><table class="table table-sm table-hover"><thead><tr><th>Severity</th><th>Finding</th><th>MITRE</th></tr></thead><tbody id="alBody"></tbody></table></div></div></div>
+        <div class="col-lg-5 mb-3"><div class="info-card"><h5><i class="bi bi-cpu"></i> AI flow findings</h5>
+            <div class="table-responsive"><table class="table table-sm table-hover"><thead><tr><th>Source</th><th>Class</th><th>Conf.</th></tr></thead><tbody id="aiBody"></tbody></table></div></div>
+            <div class="info-card mt-3"><h5><i class="bi bi-people"></i> Top talkers / protocols</h5><div id="talk" class="small"></div></div></div>
+    </div>
+</div>
+<div class="info-card mt-3"><h5><i class="bi bi-clock-history"></i> Previous analyses</h5>
+    <table class="table table-sm"><thead><tr><th>Time (UTC)</th><th>File</th><th>Packets</th><th>Alerts</th><th>By</th></tr></thead><tbody>
+    {% for h in history %}<tr><td>{{ h.timestamp.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ h.filename }}</td><td>{{ h.packets }}</td><td>{{ h.alerts_found }}</td><td>{{ h.username }}</td></tr>
+    {% else %}<tr><td colspan="5" class="text-muted text-center">None yet</td></tr>{% endfor %}</tbody></table>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const sevCls={critical:'lbl-ddos',high:'lbl-port_scan',medium:'lbl-anomaly',low:'lbl-benign'};
+document.getElementById('pcapForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const fd=new FormData(); fd.append('file',pcapFile.files[0]); fd.append('push',pushChk.checked?'1':'0');
+  const m=document.getElementById('msg'); m.style.color='var(--text-secondary)'; m.textContent='Analyzing...'; goBtn.disabled=true;
+  fetch('/api/pcap/upload',{method:'POST',body:fd}).then(r=>r.json()).then(d=>{
+    goBtn.disabled=false;
+    if(!d.success){m.style.color='var(--danger)';m.textContent=d.error;return;}
+    m.style.color='var(--success)'; m.textContent='Done in '+d.analysis_seconds+'s'+(d.pushed?' - alerts pushed live':'');
+    document.getElementById('result').style.display='block';
+    rPk.textContent=d.packets; rDur.textContent=d.duration+'s'; rAl.textContent=d.alerts.length; rAi.textContent=d.ai.length;
+    alBody.innerHTML=d.alerts.map(a=>`<tr><td><span class="lbl ${sevCls[a.severity]||''}">${a.severity}</span></td><td><strong>${escHtml(a.title)}</strong><div class="small text-muted">${escHtml(a.description)}</div></td><td class="small">${a.mitre?`<a href="${a.mitre.url}" target="_blank">${a.mitre.id}</a><br>${escHtml(a.mitre.tactic)}`:'-'}</td></tr>`).join('')||'<tr><td colspan="3" class="text-muted text-center">No attacks detected</td></tr>';
+    aiBody.innerHTML=d.ai.map(a=>`<tr><td class="font-monospace">${escHtml(a.src)}</td><td><span class="lbl lbl-${a.label}">${a.label.replace('_',' ')}</span></td><td>${Math.round(a.confidence*100)}%</td></tr>`).join('')||'<tr><td colspan="3" class="text-muted text-center">None</td></tr>';
+    talk.innerHTML='<div>'+Object.entries(d.protocols).map(([k,v])=>`${k}: ${v}`).join(' | ')+'</div><div class="mt-2 font-monospace">'+d.top_talkers.map(t=>`${escHtml(t[0])} (${t[1]})`).join('<br>')+'</div>';
+  }).catch(()=>{goBtn.disabled=false;m.style.color='var(--danger)';m.textContent='Upload failed';});
+});
+</script>
+{% endblock %}
