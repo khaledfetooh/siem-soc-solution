@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block title %}Scan #{{ scan.id }} - Sentinel SOC{% endblock %}
+{% block page_title %}Scan Details #{{ scan.id }}{% endblock %}
+
+{% block content %}
+<div class="security-scan-detail">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <a href="{{ url_for('security_scans') }}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left"></i> Back
+        </a>
+        <div class="d-flex align-items-center gap-3">
+            <span class="score-badge {{ 'good' if threat_score >= 80 else 'ok' if threat_score >= 60 else 'warn' if threat_score >= 40 else 'bad' }}" style="width:52px;height:52px;font-size:1rem">
+                {{ threat_score }}
+            </span>
+            <span class="threat-level-badge {{ threat_color }}">
+                <i class="bi bi-shield"></i> {{ threat_level }}
+            </span>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-lg-8">
+            <div class="card mb-4">
+                <div class="card-header"><h5 class="mb-0"><i class="bi bi-pc-display"></i> System Information</h5></div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <p><strong>Hostname:</strong> {{ scan.hostname or 'Unknown' }}</p>
+                            <p><strong>OS:</strong> {{ scan.os or 'Unknown' }}</p>
+                            <p><strong>Processor:</strong> {{ scan.processor or 'Unknown' }}</p>
+                            <p><strong>Architecture:</strong> {{ scan.architecture or 'Unknown' }}</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>IP:</strong> <code>{{ scan.primary_ip or 'Unknown' }}</code></p>
+                            <p><strong>MAC:</strong> <code>{{ scan.primary_mac or 'Unknown' }}</code></p>
+                            <p><strong>Firewall:</strong>
+                                <span class="badge bg-{{ 'success' if scan.firewall_status == 'ON' else 'danger' }}">{{ scan.firewall_status or '?' }}</span>
+                            </p>
+                            <p><strong>SMB:</strong>
+                                <span class="badge bg-{{ 'success' if scan.smb_status == 'Disabled' else 'warning text-dark' }}">{{ scan.smb_status or '?' }}</span>
+                            </p>
+                        </div>
+                    </div>
+                    <small class="text-muted">{{ scan.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="info-card">
+                <h5><i class="bi bi-lightbulb"></i> Recommendations</h5>
+                {% for rec in recommendations %}
+                <div class="rec-item">
+                    <div class="rec-icon {{ rec.priority }}"><i class="bi bi-{{ rec.icon }}"></i></div>
+                    <span>{{ rec.text }}</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h5 class="mb-0"><i class="bi bi-door-open"></i> Open Ports ({{ scan.open_ports|length }})</h5></div>
+        <div class="card-body">
+            {% if scan.open_ports %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover">
+                    <thead><tr><th>Port</th><th>Service</th><th>Description</th><th>Status</th></tr></thead>
+                    <tbody>
+                        {% for port in scan.open_ports %}
+                        <tr>
+                            <td><code>{{ port.port }}</code></td>
+                            <td><strong>{{ port.service }}</strong></td>
+                            <td>{{ port.description }}</td>
+                            <td>
+                                {% if port.port in [21, 23, 3389, 445] %}
+                                <span class="badge bg-danger">Risky</span>
+                                {% else %}
+                                <span class="badge bg-success">{{ port.status }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="alert alert-success mb-0"><i class="bi bi-check-circle"></i> No open ports found</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h5 class="mb-0"><i class="bi bi-exclamation-triangle"></i> Vulnerabilities ({{ scan.total_vulnerabilities }})</h5></div>
+        <div class="card-body">
+            {% if scan.vulnerabilities %}
+            <div class="vulnerabilities-list">
+                {% for vuln in scan.vulnerabilities %}
+                <div class="vulnerability-item alert alert-{{ 'danger' if vuln.severity == 'HIGH' else 'warning' if vuln.severity == 'MEDIUM' else 'info' }} mb-2">
+                    <h6>
+                        <span class="badge bg-{{ 'danger' if vuln.severity == 'HIGH' else 'warning text-dark' if vuln.severity == 'MEDIUM' else 'info' }}">{{ vuln.severity }}</span>
+                        {{ vuln.vuln_type }}
+                    </h6>
+                    <p class="mb-0">{{ vuln.description }}</p>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="alert alert-success mb-0"><i class="bi bi-check-circle"></i> No critical vulnerabilities</div>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if asset_data.get('network_interfaces') %}
+    <div class="card mb-4">
+        <div class="card-header"><h5 class="mb-0"><i class="bi bi-router"></i> Network Interfaces</h5></div>
+        <div class="card-body">
+            <div class="row">
+                {% for interface in asset_data.network_interfaces %}
+                <div class="col-md-6 mb-3">
+                    <div class="interface-card">
+                        <h6><i class="bi bi-ethernet"></i> {{ interface.get('name', 'Unknown') }}</h6>
+                        {% if interface.get('ipv4') %}<p class="mb-1"><strong>IPv4:</strong> <code>{{ interface.ipv4 }}</code></p>{% endif %}
+                        {% if interface.get('mac') %}<p class="mb-1"><strong>MAC:</strong> <code>{{ interface.mac }}</code></p>{% endif %}
+                        {% if interface.get('gateway') %}<p class="mb-0"><strong>Gateway:</strong> <code>{{ interface.gateway }}</code></p>{% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
