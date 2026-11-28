@@ -4,7 +4,7 @@
 No real packets are sent to anyone: this only feeds events to the detectors so you can demo and test.
   python tools/simulate_attacks.py port_scan syn_flood ddos brute_force c2 c2_ws normal
   python tools/simulate_attacks.py all
-Env: AGENT_SERVER_IP (default 127.0.0.1), AGENT_SERVER_PORT (default 5000)
+Env: AGENT_SERVER_IP (default 127.0.0.1), AGENT_SERVER_PORT (default 5000), AGENT_TOKEN (if the server uses one)
 """
 import json, os, random, socket, sys, time
 
@@ -15,7 +15,10 @@ VICTIM = "192.168.1.10"
 
 def send(events):
     for i in range(0, len(events), 100):
-        sock.sendto(json.dumps({"type": "sentinel_events", "events": events[i:i + 100]}).encode(), (HOST, PORT))
+        msg = {"type": "sentinel_events", "events": events[i:i + 100]}
+        if os.getenv("AGENT_TOKEN"):
+            msg["token"] = os.getenv("AGENT_TOKEN")
+        sock.sendto(json.dumps(msg).encode(), (HOST, PORT))
         time.sleep(0.05)
 
 
