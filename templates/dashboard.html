@@ -1,0 +1,287 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Sentinel SOC{% endblock %}
+{% block page_title %}Security Command Center{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <div class="info-card mb-4" id="liveFeedCard">
+        <h5><i class="bi bi-broadcast"></i> Live Feed <small class="text-muted ms-2">pushed over WebSocket, no refresh needed</small></h5>
+        <div id="liveFeed" class="live-feed"><p class="text-muted mb-0" id="liveFeedEmpty">Waiting for events...</p></div>
+    </div>
+    <!-- Top Row: Threat Score + Stats -->
+    <div class="row mb-4">
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="threat-score-card h-100">
+                <h5 class="mb-3"><i class="bi bi-shield-check"></i> Threat Score</h5>
+                <div class="gauge-container">
+                    <svg class="gauge-svg" viewBox="0 0 180 180">
+                        <circle class="gauge-bg" cx="90" cy="90" r="80"/>
+                        <circle class="gauge-fill" id="threatGaugeFill" cx="90" cy="90" r="80"/>
+                    </svg>
+                    <div class="gauge-center">
+                        <div class="gauge-score" id="threatScoreValue">{{ threat.score }}</div>
+                        <div class="gauge-label">/ 100</div>
+                    </div>
+                </div>
+                <span class="threat-level-badge {{ threat.color }}">
+                    <i class="bi bi-{{ threat.icon }}"></i> {{ threat.level }}
+                </span>
+                {% if threat.active_alerts > 0 %}
+                <div class="mt-2">
+                    <small style="color: var(--danger)"><i class="bi bi-bell-fill"></i> {{ threat.active_alerts }} active alert{{ 's' if threat.active_alerts != 1 }}</small>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        <div class="col-lg-9">
+            <div class="row">
+                <div class="col-md-3 col-6 mb-3">
+                    <div class="stat-card">
+                        <div class="stat-icon blue"><i class="bi bi-shield-check"></i></div>
+                        <div class="stat-info">
+                            <h3 data-stat="total_scans">{{ total_scans }}</h3>
+                            <p>Total Scans</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6 mb-3">
+                    <div class="stat-card">
+                        <div class="stat-icon green"><i class="bi bi-diagram-3"></i></div>
+                        <div class="stat-info">
+                            <h3 data-stat="total_packets">{{ total_packets }}</h3>
+                            <p>Total Packets</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6 mb-3">
+                    <div class="stat-card">
+                        <div class="stat-icon red"><i class="bi bi-exclamation-triangle"></i></div>
+                        <div class="stat-info">
+                            <h3 data-stat="high_vulns">{{ high_vulns }}</h3>
+                            <p>High Vulns</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6 mb-3">
+                    <div class="stat-card">
+                        <div class="stat-icon orange"><i class="bi bi-broadcast"></i></div>
+                        <div class="stat-info">
+                            <h3 data-stat="danger_packets">{{ danger_packets }}</h3>
+                            <p>Danger Packets (24h)</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Traffic + Alerts -->
+    <div class="row mb-4">
+        <div class="col-lg-8 mb-3">
+            <div class="chart-card">
+                <h5>
+                    <i class="bi bi-activity"></i> Live Network Traffic
+                    <span class="live-indicator ms-2"><span class="live-dot"></span> Live</span>
+                </h5>
+                <canvas id="liveTrafficChart" height="100"></canvas>
+            </div>
+        </div>
+        <div class="col-lg-4 mb-3">
+            <div class="info-card h-100">
+                <h5><i class="bi bi-bell"></i> Security Alerts</h5>
+                <div class="alerts-panel" id="dashboardAlerts">
+                    {% if recent_alerts %}
+                        {% for alert in recent_alerts %}
+                        <div class="alert-item sev-{{ alert.severity }}">
+                            <div class="alert-icon {{ alert.severity }}">
+                                <i class="bi bi-exclamation-triangle"></i>
+                            </div>
+                            <div class="alert-content">
+                                <div class="alert-title">{{ alert.title }}</div>
+                                <div class="alert-desc">{{ alert.description or '' }}</div>
+                                <div class="alert-time">{{ alert.timestamp.strftime('%H:%M %d/%m') }}</div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="empty-state py-4">
+                            <i class="bi bi-check-circle"></i>
+                            <p>No alerts — system is healthy</p>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="row mb-4">
+        <div class="col-md-4 mb-3">
+            <div class="chart-card">
+                <h5><i class="bi bi-pie-chart"></i> Risk Levels</h5>
+                <canvas id="riskLevelsChart"></canvas>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="chart-card">
+                <h5><i class="bi bi-bar-chart"></i> Protocols</h5>
+                <canvas id="protocolsChart"></canvas>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="chart-card">
+                <h5><i class="bi bi-exclamation-triangle"></i> Vulnerabilities</h5>
+                <canvas id="vulnerabilitiesChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Timeline + Recommendations + Recent Scans -->
+    <div class="row mb-4">
+        <div class="col-lg-4 mb-3">
+            <div class="info-card">
+                <h5><i class="bi bi-clock-history"></i> Security Timeline</h5>
+                <div class="timeline" id="securityTimeline">
+                    <p class="text-muted text-center py-3">Loading...</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4 mb-3">
+            <div class="info-card">
+                <h5><i class="bi bi-lightbulb"></i> Security Recommendations</h5>
+                {% for rec in recommendations %}
+                <div class="rec-item">
+                    <div class="rec-icon {{ rec.priority }}">
+                        <i class="bi bi-{{ rec.icon }}"></i>
+                    </div>
+                    <span>{{ rec.text }}</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="col-lg-4 mb-3">
+            <div class="info-card">
+                <h5><i class="bi bi-list-check"></i> Recent Scans</h5>
+                <div class="recent-scans">
+                    {% if recent_scans %}
+                        {% for scan in recent_scans %}
+                        <div class="scan-item">
+                            <div class="scan-info">
+                                <strong>{{ scan.hostname or 'Unknown' }}</strong>
+                                <small class="text-muted d-block">{{ scan.timestamp.strftime('%Y-%m-%d %H:%M') }}</small>
+                            </div>
+                            <span class="badge bg-{{ 'danger' if scan.total_vulnerabilities > 0 else 'success' }}">
+                                {{ scan.total_vulnerabilities }}
+                            </span>
+                            <a href="{{ url_for('security_scan_detail', scan_id=scan.id) }}" class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-eye"></i>
+                            </a>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="empty-state py-3">
+                            <i class="bi bi-inbox"></i>
+                            <p>No scans yet</p>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded",()=>{const f=document.getElementById("liveFeed");if(!f)return;const add=(cls,t,d)=>{const e=document.getElementById("liveFeedEmpty");if(e)e.remove();const r=document.createElement("div");r.className="live-row "+cls;r.innerHTML="<span class='t'>"+new Date().toLocaleTimeString()+"</span><strong>"+escHtml(t)+"</strong> <span class='text-muted'>"+escHtml(d||"")+"</span>";f.prepend(r);while(f.children.length>12)f.lastChild.remove();};document.addEventListener("sentinel:alert",e=>add("sev-"+e.detail.severity,e.detail.title,e.detail.description));document.addEventListener("sentinel:ai",e=>add("ai","AI: "+e.detail.label+" "+Math.round(e.detail.confidence*100)+"%",e.detail.src+" -> "+e.detail.dst+":"+e.detail.dport));document.addEventListener("sentinel:block",e=>{if(e.detail.ip)add("blk","Blocked "+e.detail.ip,e.detail.reason||"")});});
+</script>
+<script>
+let liveChart, riskChart, protoChart, vulnChart;
+
+document.addEventListener('DOMContentLoaded', function() {
+    renderThreatGauge({{ threat.score }}, '{{ threat.level }}', '{{ threat.color }}');
+    initCharts();
+    loadTimeline();
+});
+
+function initCharts() {
+    const c = getChartColors();
+
+    fetch('/api/charts/live-traffic').then(r => r.json()).then(data => {
+        liveChart = new Chart(document.getElementById('liveTrafficChart'), {
+            type: 'line',
+            data: {
+                labels: data.labels,
+                datasets: [
+                    { label: 'All packets', data: data.data, borderColor: c.accent, backgroundColor: c.accent + '20', fill: true, tension: 0.4, pointRadius: 2 },
+                    { label: 'Danger', data: data.danger, borderColor: c.danger, backgroundColor: c.danger + '20', fill: true, tension: 0.4, pointRadius: 2 }
+                ]
+            },
+            options: defaultChartOptions({ scales: true })
+        });
+    });
+
+    fetch('/api/charts/risk-levels').then(r => r.json()).then(data => {
+        riskChart = new Chart(document.getElementById('riskLevelsChart'), {
+            type: 'doughnut',
+            data: { labels: data.labels, datasets: [{ data: data.data, backgroundColor: [c.danger, c.warning, c.success], borderWidth: 0 }] },
+            options: defaultChartOptions()
+        });
+    });
+
+    fetch('/api/charts/protocols').then(r => r.json()).then(data => {
+        protoChart = new Chart(document.getElementById('protocolsChart'), {
+            type: 'bar',
+            data: { labels: data.labels, datasets: [{ label: 'Packets', data: data.data, backgroundColor: c.accent, borderRadius: 6 }] },
+            options: defaultChartOptions({ scales: true })
+        });
+    });
+
+    fetch('/api/charts/vulnerabilities').then(r => r.json()).then(data => {
+        vulnChart = new Chart(document.getElementById('vulnerabilitiesChart'), {
+            type: 'pie',
+            data: { labels: data.labels, datasets: [{ data: data.data, backgroundColor: [c.danger, c.warning, c.success], borderWidth: 0 }] },
+            options: defaultChartOptions()
+        });
+    });
+}
+
+function loadTimeline() {
+    fetch('/api/security/timeline').then(r => r.json()).then(data => {
+        const el = document.getElementById('securityTimeline');
+        if (!data.events.length) {
+            el.innerHTML = '<p class="text-muted text-center py-3">No events</p>';
+            return;
+        }
+        el.innerHTML = data.events.map(e => `
+            <div class="timeline-item">
+                <div class="timeline-dot ${e.severity}"></div>
+                <div class="timeline-content">
+                    <h6><i class="bi bi-${e.icon}"></i> ${escHtml(e.title)}</h6>
+                    <p>${escHtml(e.description || '')}</p>
+                    <small>${formatTime(e.timestamp)}</small>
+                </div>
+            </div>
+        `).join('');
+    });
+}
+
+window.onLiveRefresh = function() {
+    fetch('/api/charts/live-traffic').then(r => r.json()).then(data => {
+        if (liveChart) {
+            liveChart.data.labels = data.labels;
+            liveChart.data.datasets[0].data = data.data;
+            liveChart.data.datasets[1].data = data.danger;
+            liveChart.update('none');
+        }
+    });
+    loadTimeline();
+};
+
+window.refreshCharts = function() {
+    [liveChart, riskChart, protoChart, vulnChart].forEach(ch => { if (ch) ch.destroy(); });
+    initCharts();
+};
+</script>
+{% endblock %}
