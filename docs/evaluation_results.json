@@ -1,0 +1,218 @@
+{
+  "files": [
+    "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+    "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv",
+    "Monday-WorkingHours.pcap_ISCX.csv",
+    "Tuesday-WorkingHours.pcap_ISCX.csv"
+  ],
+  "random_split": {
+    "name": "random split (optimistic)",
+    "train_rows": 125384,
+    "test_rows": 41795,
+    "accuracy": 0.9995,
+    "labels": [
+      "benign",
+      "brute_force",
+      "ddos",
+      "port_scan"
+    ],
+    "per_class": {
+      "benign": {
+        "precision": 0.9996,
+        "recall": 0.9997,
+        "f1": 0.9997,
+        "support": 30427
+      },
+      "brute_force": {
+        "precision": 0.9806,
+        "recall": 1.0,
+        "f1": 0.9902,
+        "support": 353
+      },
+      "ddos": {
+        "precision": 0.9998,
+        "recall": 0.9981,
+        "f1": 0.999,
+        "support": 5335
+      },
+      "port_scan": {
+        "precision": 0.9998,
+        "recall": 0.9998,
+        "f1": 0.9998,
+        "support": 5680
+      }
+    },
+    "confusion_matrix": [
+      [
+        30418,
+        7,
+        1,
+        1
+      ],
+      [
+        0,
+        353,
+        0,
+        0
+      ],
+      [
+        10,
+        0,
+        5325,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        5679
+      ]
+    ]
+  },
+  "time_block_split": {
+    "name": "time-block split (70% earlier rows train / later rows test)",
+    "train_rows": 117023,
+    "test_rows": 50156,
+    "accuracy": 0.9992,
+    "labels": [
+      "benign",
+      "brute_force",
+      "ddos",
+      "port_scan"
+    ],
+    "per_class": {
+      "benign": {
+        "precision": 0.9992,
+        "recall": 0.9997,
+        "f1": 0.9995,
+        "support": 38431
+      },
+      "brute_force": {
+        "precision": 0.9956,
+        "recall": 0.9697,
+        "f1": 0.9825,
+        "support": 231
+      },
+      "ddos": {
+        "precision": 1.0,
+        "recall": 0.9969,
+        "f1": 0.9984,
+        "support": 4474
+      },
+      "port_scan": {
+        "precision": 0.9984,
+        "recall": 0.9987,
+        "f1": 0.9986,
+        "support": 7020
+      }
+    },
+    "confusion_matrix": [
+      [
+        38419,
+        1,
+        0,
+        11
+      ],
+      [
+        7,
+        224,
+        0,
+        0
+      ],
+      [
+        14,
+        0,
+        4460,
+        0
+      ],
+      [
+        9,
+        0,
+        0,
+        7011
+      ]
+    ]
+  },
+  "cross_day": {
+    "name": "cross-day (train on the files above, test on other days: Thursday-WorkingHours-Morning-WebAttacks, Wednesday-workingHours)",
+    "train_rows": 167179,
+    "test_rows": 85771,
+    "accuracy": 0.8098,
+    "labels": [
+      "benign",
+      "brute_force",
+      "ddos",
+      "other_attack",
+      "port_scan"
+    ],
+    "per_class": {
+      "benign": {
+        "precision": 0.8108,
+        "recall": 0.9998,
+        "f1": 0.8954,
+        "support": 69472
+      },
+      "brute_force": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 363
+      },
+      "ddos": {
+        "precision": 0.1,
+        "recall": 0.0001,
+        "f1": 0.0001,
+        "support": 15759
+      },
+      "other_attack": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 177
+      },
+      "port_scan": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      }
+    },
+    "confusion_matrix": [
+      [
+        69457,
+        6,
+        9,
+        0,
+        0
+      ],
+      [
+        363,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        15671,
+        0,
+        1,
+        0,
+        87
+      ],
+      [
+        177,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    ]
+  }
+}
