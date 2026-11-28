@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}AI Detection - Sentinel SOC{% endblock %}
+{% block page_title %}AI Detection{% endblock %}
+{% block content %}
+<div class="page-header mb-4">
+    <h2><i class="bi bi-cpu"></i> AI Attack Detection</h2>
+    <p class="text-muted">Isolation Forest (unknown anomalies) + Random Forest classifier (attack type), scoring live network flows. C2 beaconing is caught by the timing detector and feeds the same alerts and auto-block.</p>
+</div>
+<div class="row mb-4">
+    <div class="col-md-3 mb-3"><div class="kpi"><div class="l">Classifier accuracy</div><div class="v" id="kAcc">-</div><small class="text-muted" id="kSrc"></small></div></div>
+    <div class="col-md-3 mb-3"><div class="kpi"><div class="l">Flows scored (live)</div><div class="v" id="kScored">0</div></div></div>
+    <div class="col-md-3 mb-3"><div class="kpi"><div class="l">Flagged by AI</div><div class="v" id="kFlagged" style="color:var(--danger)">0</div></div></div>
+    <div class="col-md-3 mb-3"><div class="kpi"><div class="l">Active flows</div><div class="v" id="kFlows">0</div><button class="btn btn-sm btn-outline-secondary mt-1" id="retrainBtn"><i class="bi bi-arrow-repeat"></i> Retrain</button></div></div>
+</div>
+<div class="row mb-4">
+    <div class="col-lg-5 mb-3"><div class="chart-card"><h5><i class="bi bi-bar-chart"></i> Detections by class</h5><canvas id="labelChart" height="200"></canvas></div></div>
+    <div class="col-lg-7 mb-3"><div class="chart-card"><h5><i class="bi bi-list-stars"></i> Feature importance (top 8)</h5><canvas id="impChart" height="200"></canvas></div></div>
+</div>
+<div class="info-card">
+    <h5><i class="bi bi-broadcast"></i> Live detections</h5>
+    <div class="table-responsive"><table class="table table-hover table-sm">
+        <thead><tr><th>Time</th><th>Source</th><th>Destination</th><th>Class</th><th>Confidence</th><th>Anomaly score</th></tr></thead>
+        <tbody id="detBody"><tr><td colspan="6" class="text-muted text-center">No detections yet</td></tr></tbody>
+    </table></div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+let labelChart, impChart;
+const colors = {benign:'#5cc05c', port_scan:'#f26a35', ddos:'#d41f1f', syn_flood:'#d41f1f', brute_force:'#fcb64e', other_attack:'#a873d1'};
+function row(d){
+  const cls = d.label;
+  const name = d.label.replace('_',' ');
+  return `<tr><td class="font-monospace">${new Date(d.timestamp+'Z').toLocaleTimeString()}</td><td class="font-monospace">${escHtml(d.src)}</td><td class="font-monospace">${escHtml(d.dst)}:${d.dport}</td>
+  <td><span class="lbl lbl-${cls}">${escHtml(name)}</span></td><td><div class="d-flex align-items-center gap-2"><div class="conf-bar flex-grow-1"><span style="width:${Math.round(d.confidence*100)}%"></span></div>${Math.round(d.confidence*100)}%</div></td><td class="font-monospace">${d.anomaly_score}</td></tr>`;
+}
+function loadStatus(){
+  fetch('/api/ai/status').then(r=>r.json()).then(s=>{
+    const m=s.meta||{};
+    document.getElementById('kAcc').textContent=m.accuracy?(m.accuracy*100).toFixed(2)+'%':'-';
+    document.getElementById('kSrc').textContent=m.source?('trained on '+m.source+' ('+m.samples+' flows)'):'';
+    document.getElementById('kScored').textContent=s.scored;
+    document.getElementById('kFlagged').textContent=s.flagged;
+    document.getElementById('kFlows').textContent=s.live_flows;
+    const imp=Object.entries(m.feature_importance||{}).slice(0,8);
+    const ctx=document.getElementById('impChart');
+    if(impChart) impChart.destroy();
+    impChart=new Chart(ctx,{type:'bar',data:{labels:imp.map(x=>x[0]),datasets:[{data:imp.map(x=>x[1]),backgroundColor:'#53a051'}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#9aa6b0'},grid:{color:'#333d45'}},y:{ticks:{color:'#9aa6b0'},grid:{display:false}}}}});
+  });
+}
+function loadDet(){
+  fetch('/api/ai/detections').then(r=>r.json()).then(d=>{
+    document.getElementById('detBody').innerHTML = d.detections.length ? d.detections.map(row).join('') : '<tr><td colspan="6" class="text-muted text-center">No detections yet</td></tr>';
+    const labels=Object.keys(d.by_label), data=Object.values(d.by_label);
+    if(labelChart) labelChart.destroy();
+    labelChart=new Chart(document.getElementById('labelChart'),{type:'doughnut',data:{labels:labels,datasets:[{data:data,backgroundColor:labels.map(l=>l==='anomaly'?'#fcb64e':colors[l]||'#4fa8dd'),borderColor:'#232a30'}]},options:{plugins:{legend:{position:'right',labels:{color:'#9aa6b0'}}}}});
+  });
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  loadStatus(); loadDet();
+  document.addEventListener('sentinel:ai',e=>{
+    const b=document.getElementById('detBody'); if(b.querySelector('td[colspan]')) b.innerHTML='';
+    b.insertAdjacentHTML('afterbegin',row(e.detail)); while(b.children.length>60) b.lastChild.remove();
+  });
+  document.addEventListener('sentinel:traffic',e=>{
+    document.getElementById('kScored').textContent=e.detail.ai_scored;
+    document.getElementById('kFlagged').textContent=e.detail.ai_flagged;
+  });
+  setInterval(loadDet,15000);
+  document.getElementById('retrainBtn').addEventListener('click',function(){
+    this.disabled=true; this.textContent='Training...';
+    fetch('/api/ai/retrain',{method:'POST'}).then(()=>{loadStatus();this.disabled=false;this.innerHTML='<i class="bi bi-arrow-repeat"></i> Retrain';});
+  });
+});
+</script>
+{% endblock %}
