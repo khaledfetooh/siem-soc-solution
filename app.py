@@ -4,6 +4,7 @@ Flask Web Application for Security Agent Dashboard
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, flash
 import os
 from database import db, User, SecurityScan, Vulnerability, OpenPort, NetworkPacket, NetworkStatistics, SecurityAlert, CommandLog, AttackSimulation
+import hmac
 import json
 import socket
 import threading
@@ -64,8 +65,14 @@ except ImportError as e:
         return []
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-secret-key-change-in-production')
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///security_agent.db'
+_secret = os.getenv('SECRET_KEY', '').strip()
+if not _secret or _secret in ('dev-secret-key-change-in-production', 'change-me-please'):
+    # No usable key configured: generate a random one for this run (sessions reset on restart).
+    import secrets as _secrets
+    _secret = _secrets.token_hex(32)
+    print("[SECURITY] SECRET_KEY not set -> using a random key for this run. Set SECRET_KEY in .env to keep sessions across restarts.")
+app.config['SECRET_KEY'] = _secret
+app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///security_agent.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # Initialize database
@@ -75,8 +82,11 @@ db.init_app(app)
 socketio = SocketIO(app, cors_allowed_origins='*', async_mode='threading')
 
 # UDP Server Configuration (bind address configurable)
-# To accept reports from other machines set UDP_BIND_IP to 0.0.0.0 or server's public IP
-UDP_IP = os.getenv('UDP_BIND_IP', '0.0.0.0')
+# Default is localhost only. To accept reports from other machines set UDP_BIND_IP=0.0.0.0
+# AND set AGENT_TOKEN (shared secret) so only your agents can send data.
+UDP_IP = os.getenv('UDP_BIND_IP', '127.0.0.1')
+AGENT_TOKEN = os.getenv('AGENT_TOKEN', '').strip()
+ENABLE_REMOTE_SHELL = os.getenv('ENABLE_REMOTE_SHELL', '0').strip().lower() in ('1', 'true', 'yes')
 UDP_PORT = int(os.getenv('UDP_BIND_PORT', '5000'))
 
 # Global variables for UDP server
@@ -112,10 +122,23 @@ def init_db():
         if not admin:
             admin = User(username='admin')
             admin.role = 'admin'
-            admin.set_password(os.getenv('ADMIN_PASSWORD', 'admin123'))  # Change this in production!
+            pwd = os.getenv('ADMIN_PASSWORD', '').strip()
+            generated = False
+            if not pwd or pwd == 'admin123':
+                # Never ship a known default password: generate a random one and show it once.
+                import secrets as _secrets
+                pwd = _secrets.token_urlsafe(9)
+                generated = True
+            admin.set_password(pwd)
             db.session.add(admin)
             db.session.commit()
-            print("[OK] Default admin user created: admin/admin123")
+            if generated:
+                print("=" * 60)
+                print(f"[SECURITY] Admin account created.  username: admin   password: {pwd}")
+                print("[SECURITY] Shown only once. Set ADMIN_PASSWORD in .env to choose your own.")
+                print("=" * 60)
+            else:
+                print("[OK] Admin user created with the password from ADMIN_PASSWORD")
 
 
 def create_security_alert(alert_type, severity, title, description, source_ip=None):
@@ -472,6 +495,9 @@ def api_execute_command():
     command = (data.get('command') or '').strip()
     vuln_type = data.get('vuln_type', '')
 
+    if not ENABLE_REMOTE_SHELL:
+        return jsonify({'success': False,
+                        'error': 'Remote shell is disabled. Set ENABLE_REMOTE_SHELL=1 to enable it (admin only, use only in an isolated lab).'}), 403
     if not command:
         return jsonify({'success': False, 'error': 'No command provided'}), 400
 
@@ -953,6 +979,9 @@ def udp_server():
                 print(f"[UDP] ✅ Received {len(data)} bytes from {addr[0]}:{addr[1]}")
                 try:
                     report = json.loads(data.decode('utf-8'))
+                    if AGENT_TOKEN and not (isinstance(report, dict) and hmac.compare_digest(str(report.get('token', '')), AGENT_TOKEN)):
+                        print(f"[UDP] Dropped report from {addr[0]}: missing or wrong AGENT_TOKEN")
+                        continue
                     print(f"[UDP] Report type: {report.get('type', 'unknown')}")
                     print(f"[UDP] Report keys: {list(report.keys())}")
                     process_agent_report(report, addr)
@@ -1185,7 +1214,9 @@ if __name__ == '__main__':
     print("="*60)
     print(f"[UDP] Server: {UDP_IP}:{UDP_PORT}")
     print(f"[WEB] Interface: http://127.0.0.1:5000")
-    print(f"[LOGIN] Default: admin / admin123")
+    print("[LOGIN] User: admin (password: ADMIN_PASSWORD, or the random one printed above on first run)")
+    if UDP_IP != '127.0.0.1' and not AGENT_TOKEN:
+        print("[SECURITY] WARNING: UDP is open to the network but AGENT_TOKEN is not set. Set AGENT_TOKEN in .env.")
     print("="*60 + "\n")
     
     socketio.run(app, host='0.0.0.0', port=5000, debug=False, allow_unsafe_werkzeug=True)
