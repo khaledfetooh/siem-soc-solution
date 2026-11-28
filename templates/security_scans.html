@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block title %}Security Scans - Sentinel SOC{% endblock %}
+{% block page_title %}Security Scans (TAP 1){% endblock %}
+
+{% block content %}
+<div class="security-scans">
+    <div class="page-header mb-4">
+        <h2><i class="bi bi-shield-exclamation"></i> Security Scans</h2>
+        <p class="text-muted">History of all security scans with a threat score per host</p>
+    </div>
+
+    {% if scans %}
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead>
+                <tr>
+                    <th>Score</th>
+                    <th>#</th>
+                    <th>Hostname</th>
+                    <th>OS</th>
+                    <th>IP</th>
+                    <th>Firewall</th>
+                    <th>SMB</th>
+                    <th>Vulns</th>
+                    <th>Date</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for scan in scans %}
+                {% set score = scan_scores.get(scan.id, 100) %}
+                <tr>
+                    <td>
+                        <span class="score-badge {{ 'good' if score >= 80 else 'ok' if score >= 60 else 'warn' if score >= 40 else 'bad' }}">
+                            {{ score }}
+                        </span>
+                    </td>
+                    <td>{{ scan.id }}</td>
+                    <td><strong>{{ scan.hostname or 'Unknown' }}</strong></td>
+                    <td><small>{{ (scan.os or 'Unknown')[:30] }}</small></td>
+                    <td><code>{{ scan.primary_ip or '-' }}</code></td>
+                    <td>
+                        <span class="badge bg-{{ 'success' if scan.firewall_status == 'ON' else 'danger' if scan.firewall_status == 'OFF' else 'secondary' }}">
+                            <i class="bi bi-{{ 'shield-check' if scan.firewall_status == 'ON' else 'shield-x' }}"></i>
+                            {{ scan.firewall_status or '?' }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge bg-{{ 'success' if scan.smb_status == 'Disabled' else 'warning text-dark' }}">
+                            {{ scan.smb_status or '?' }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if scan.total_vulnerabilities > 0 %}
+                        <span class="badge bg-danger">{{ scan.total_vulnerabilities }}</span>
+                        {% else %}
+                        <span class="badge bg-success"><i class="bi bi-check"></i> 0</span>
+                        {% endif %}
+                    </td>
+                    <td><small>{{ scan.timestamp.strftime('%Y-%m-%d %H:%M') }}</small></td>
+                    <td>
+                        <a href="{{ url_for('security_scan_detail', scan_id=scan.id) }}" class="btn btn-sm btn-primary">
+                            <i class="bi bi-eye"></i>
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="bi bi-shield"></i>
+        <h5>No scans yet</h5>
+        <p>Start a security scan from the Agent Control page</p>
+        <a href="{{ url_for('agent_control') }}" class="btn btn-primary mt-2"><i class="bi bi-play-circle"></i> Start Scan</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
