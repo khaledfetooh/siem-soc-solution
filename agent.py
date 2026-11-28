@@ -58,9 +58,14 @@ def get_desktop_path():
         # Ultimate fallback
         return os.path.join(os.path.expanduser("~"), "Desktop")
 
+AGENT_TOKEN = os.getenv('AGENT_TOKEN', '').strip()  # must match the server's AGENT_TOKEN
+
+
 def send_report(data):
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if AGENT_TOKEN and isinstance(data, dict):
+            data = dict(data, token=AGENT_TOKEN)
         s.sendto(json.dumps(data).encode(), (SERVER_IP, SERVER_PORT))
         s.close()
     except Exception as e:
