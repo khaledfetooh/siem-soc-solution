@@ -1,4 +1,5 @@
 """Glue: event pipeline (detectors + AI), live Socket.IO push, auto-blocking."""
+import hmac
 import os
 import threading
 import time
@@ -145,7 +146,11 @@ def blocklist_page():
 
 
 def _auth():
-    return "user_id" in session
+    if "user_id" in session:
+        return True
+    gw = os.getenv("GATEWAY_TOKEN", "").strip()
+    tok = request.headers.get("X-Gateway-Token", "")
+    return bool(gw) and hmac.compare_digest(tok, gw)
 
 
 @bp.route("/api/ai/status")

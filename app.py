@@ -88,17 +88,23 @@ UDP_IP = os.getenv('UDP_BIND_IP', '127.0.0.1')
 AGENT_TOKEN = os.getenv('AGENT_TOKEN', '').strip()
 ENABLE_REMOTE_SHELL = os.getenv('ENABLE_REMOTE_SHELL', '0').strip().lower() in ('1', 'true', 'yes')
 UDP_PORT = int(os.getenv('UDP_BIND_PORT', '5000'))
+GATEWAY_TOKEN = os.getenv('GATEWAY_TOKEN', '').strip()
 
 # Global variables for UDP server
 udp_socket = None
 udp_thread = None
 udp_running = False
 
+def gateway_authorized():
+    tok = request.headers.get('X-Gateway-Token', '')
+    return bool(GATEWAY_TOKEN) and hmac.compare_digest(tok, GATEWAY_TOKEN)
+
+
 def login_required(f):
     """Decorator to require login"""
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if 'user_id' not in session:
+        if 'user_id' not in session and not gateway_authorized():
             return redirect(url_for('login'))
         return f(*args, **kwargs)
     return decorated_function
@@ -219,6 +225,11 @@ def scan_threat_score(scan):
 # ==========================
 # Authentication Routes
 # ==========================
+@app.route('/healthz')
+def healthz():
+    return jsonify({'status': 'ok', 'service': 'sentinel-detection'})
+
+
 @app.route('/')
 def index():
     if 'user_id' in session:
@@ -948,6 +959,161 @@ def api_heatmap():
 @login_required
 def api_geoip(ip):
     return jsonify(get_ip_geo(ip.split(':')[0]))
+
+
+@app.route('/api/scans')
+@login_required
+def api_scans_list():
+    scans = SecurityScan.query.order_by(SecurityScan.timestamp.desc()).all()
+    out = []
+    for s in scans:
+        score = scan_threat_score(s)
+        level, color, icon = threat_level_from_score(score)
+        out.append({
+            'id': s.id,
+            'hostname': s.hostname,
+            'os': s.os,
+            'primary_ip': s.primary_ip,
+            'firewall_status': s.firewall_status,
+            'smb_status': s.smb_status,
+            'total_vulnerabilities': s.total_vulnerabilities,
+            'timestamp': s.timestamp.isoformat() if s.timestamp else None,
+            'score': score,
+            'level': level,
+            'color': color,
+        })
+    return jsonify({'scans': out, 'count': len(out)})
+
+
+@app.route('/api/scans/<int:scan_id>')
+@login_required
+def api_scan_detail(scan_id):
+    scan = SecurityScan.query.get_or_404(scan_id)
+    asset_data = json.loads(scan.asset_data) if scan.asset_data else {}
+    checks_data = json.loads(scan.checks_data) if scan.checks_data else {}
+    score = scan_threat_score(scan)
+    level, color, icon = threat_level_from_score(score)
+    vulns = [{
+        'id': v.id,
+        'vuln_type': v.vuln_type,
+        'severity': v.severity,
+        'description': v.description,
+    } for v in Vulnerability.query.filter_by(security_scan_id=scan.id).all()]
+    return jsonify({
+        'id': scan.id,
+        'hostname': scan.hostname,
+        'os': scan.os,
+        'architecture': scan.architecture,
+        'processor': scan.processor,
+        'primary_ip': scan.primary_ip,
+        'primary_mac': scan.primary_mac,
+        'firewall_status': scan.firewall_status,
+        'smb_status': scan.smb_status,
+        'total_vulnerabilities': scan.total_vulnerabilities,
+        'timestamp': scan.timestamp.isoformat() if scan.timestamp else None,
+        'asset_data': asset_data,
+        'checks_data': checks_data,
+        'vulnerabilities': vulns,
+        'score': score,
+        'level': level,
+        'color': color,
+        'recommendations': generate_recommendations(scan, checks_data),
+    })
+
+
+@app.route('/api/packets')
+@login_required
+def api_packets_list():
+    page = request.args.get('page', 1, type=int)
+    per_page = min(request.args.get('per_page', 50, type=int), 200)
+    risk_filter = request.args.get('risk', '')
+    protocol_filter = request.args.get('protocol', '')
+    search = request.args.get('search', '')
+    query = NetworkPacket.query
+    if risk_filter:
+        query = query.filter(NetworkPacket.risk_level == risk_filter)
+    if protocol_filter:
+        query = query.filter(NetworkPacket.protocol == protocol_filter)
+    if search:
+        like = f'%{search}%'
+        query = query.filter(db.or_(
+            NetworkPacket.source.like(like),
+            NetworkPacket.destination.like(like),
+            NetworkPacket.info.like(like),
+            NetworkPacket.explanation.like(like)
+        ))
+    pg = query.order_by(NetworkPacket.timestamp.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    return jsonify({
+        'packets': [{
+            'id': p.id,
+            'packet_number': p.packet_number,
+            'timestamp': p.timestamp.isoformat() if p.timestamp else None,
+            'source': p.source,
+            'destination': p.destination,
+            'protocol': p.protocol,
+            'length': p.length,
+            'risk_level': p.risk_level,
+            'info': p.info,
+            'explanation': p.explanation,
+        } for p in pg.items],
+        'page': pg.page,
+        'pages': pg.pages,
+        'total': pg.total,
+        'danger_count': NetworkPacket.query.filter_by(risk_level='Danger').count(),
+        'medium_count': NetworkPacket.query.filter_by(risk_level='Medium').count(),
+        'normal_count': NetworkPacket.query.filter_by(risk_level='Normal').count(),
+    })
+
+
+@app.route('/api/response/vulns')
+@login_required
+def api_response_vulns():
+    high_vulns = Vulnerability.query.filter_by(severity='HIGH').order_by(Vulnerability.timestamp.desc()).all()
+    medium_vulns = Vulnerability.query.filter_by(severity='MEDIUM').order_by(Vulnerability.timestamp.desc()).limit(10).all()
+    items = []
+    for v in high_vulns + medium_vulns:
+        scan = v.security_scan
+        items.append({
+            'id': v.id,
+            'vuln_type': v.vuln_type,
+            'severity': v.severity,
+            'description': v.description,
+            'hostname': scan.hostname if scan else 'Unknown',
+            'primary_ip': scan.primary_ip if scan else '',
+            'scan_id': scan.id if scan else None,
+            'remediation': get_remediation_for_vuln(v.vuln_type, v.severity),
+        })
+    return jsonify({'vulns': items, 'hostname': get_hostname(), 'remote_shell': ENABLE_REMOTE_SHELL})
+
+
+@app.route('/api/stats/network')
+@login_required
+def api_network_stats():
+    last_24h = datetime.utcnow() - timedelta(hours=24)
+    protocol_stats = db.session.query(
+        NetworkPacket.protocol, db.func.count(NetworkPacket.id)
+    ).filter(NetworkPacket.timestamp >= last_24h).group_by(NetworkPacket.protocol).all()
+    risk_stats = db.session.query(
+        NetworkPacket.risk_level, db.func.count(NetworkPacket.id)
+    ).filter(NetworkPacket.timestamp >= last_24h).group_by(NetworkPacket.risk_level).all()
+    top_sources = db.session.query(
+        NetworkPacket.source, db.func.count(NetworkPacket.id).label('count')
+    ).filter(NetworkPacket.timestamp >= last_24h).group_by(NetworkPacket.source).order_by(db.desc('count')).limit(10).all()
+    top_destinations = db.session.query(
+        NetworkPacket.destination, db.func.count(NetworkPacket.id).label('count')
+    ).filter(NetworkPacket.timestamp >= last_24h).group_by(NetworkPacket.destination).order_by(db.desc('count')).limit(10).all()
+    return jsonify({
+        'protocols': [{'name': p[0] or 'Unknown', 'count': p[1]} for p in protocol_stats],
+        'risk': [{'name': r[0] or 'Unknown', 'count': r[1]} for r in risk_stats],
+        'top_sources': [{'ip': s[0] or 'Unknown', 'count': s[1]} for s in top_sources],
+        'top_destinations': [{'ip': d[0] or 'Unknown', 'count': d[1]} for d in top_destinations],
+    })
+
+
+@app.route('/api/attack/definitions')
+@login_required
+def api_attack_definitions():
+    return jsonify({'attacks': [{'id': k, **v} for k, v in ATTACK_DEFINITIONS.items()]})
 
 # ==========================
 # UDP Server for Receiving Agent Data

@@ -1,4 +1,5 @@
 """PCAP analysis, MITRE page, reports, user management and role enforcement."""
+import hmac
 import json
 import os
 import tempfile
@@ -39,8 +40,13 @@ def init(app, ai, create_alert):
         return redirect(url_for("dashboard"))
 
 
+def _gateway_ok():
+    gw = os.getenv("GATEWAY_TOKEN", "").strip()
+    return bool(gw) and hmac.compare_digest(request.headers.get("X-Gateway-Token", ""), gw)
+
+
 def _login_needed():
-    return "user_id" not in session
+    return "user_id" not in session and not _gateway_ok()
 
 
 @bp.route("/pcap")
@@ -94,6 +100,18 @@ def api_pcap_get(rid):
         return jsonify(error="auth"), 401
     r = PcapAnalysis.query.get_or_404(rid)
     return jsonify(success=True, id=r.id, filename=r.filename, **json.loads(r.result_json))
+
+
+@bp.route("/api/pcap/list")
+def api_pcap_list():
+    if _login_needed():
+        return jsonify(error="auth"), 401
+    rows = PcapAnalysis.query.order_by(PcapAnalysis.timestamp.desc()).limit(25).all()
+    return jsonify({"analyses": [{
+        "id": r.id, "filename": r.filename, "packets": r.packets, "duration": r.duration,
+        "alerts_found": r.alerts_found, "username": r.username,
+        "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+    } for r in rows]})
 
 
 @bp.route("/mitre")
@@ -152,6 +170,17 @@ def users_page():
     if _login_needed():
         return redirect(url_for("login"))
     return render_template("sentinel/users.html", users=User.query.order_by(User.id).all(), roles=ROLES)
+
+
+@bp.route("/api/users")
+def api_users_list():
+    if _login_needed():
+        return jsonify(error="auth"), 401
+    users = User.query.order_by(User.id).all()
+    return jsonify({
+        "users": [{"id": u.id, "username": u.username, "role": getattr(u, "role", "admin")} for u in users],
+        "roles": list(ROLES),
+    })
 
 
 @bp.route("/api/users/add", methods=["POST"])

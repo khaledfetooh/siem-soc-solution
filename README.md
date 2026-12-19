@@ -1,4 +1,4 @@
-# Sentinel SOC
+# CacheCat Defensive (Sentinel SOC)
 
 A Splunk-style Security Operations dashboard for network monitoring: a Python agent captures traffic, a Flask console detects attacks (rules + machine learning), maps them to MITRE ATT&CK, and can block the attacker.
 
